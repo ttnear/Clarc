@@ -245,21 +245,6 @@ actor PermissionServer {
             }
         }
 
-        // Honor the allow/deny rules the user already maintains for Claude Code. This hook runs before
-        // the CLI evaluates them, so without this check they would never apply inside Clarc.
-        // Plan mode is excluded so a settings allow rule cannot approve edits while planning.
-        let context = req.sessionId.flatMap { sessionRegistry[$0] }
-        if context?.mode != .plan {
-            let rules = ClaudeSettingsPermissions.load(projectPath: context?.projectKey)
-            if rules.autoApproves(
-                toolName: req.toolName,
-                command: req.toolInput["command"]?.stringValue,
-                isSafeSegment: { BashSafety.isSafeReadOnly(command: $0) }
-            ) {
-                return "Allowed by Claude Code permission settings"
-            }
-        }
-
         return nil
     }
 
@@ -358,6 +343,21 @@ actor PermissionServer {
                 }
 
                 let hookRequest = try JSONDecoder().decode(HookRequestBody.self, from: bodyData)
+
+                // Let the CLI validate settings matches against its effective policy.
+                if hookRequest.toolName != "AskUserQuestion",
+                   let context = hookRequest.sessionId.flatMap({ sessionRegistry[$0] }),
+                   context.mode != .plan {
+                    let rules = ClaudeSettingsPermissions.load(projectPath: context.projectKey)
+                    if !rules.allow.isEmpty, rules.autoApproves(
+                        toolName: hookRequest.toolName,
+                        command: hookRequest.toolInput["command"]?.stringValue,
+                        isSafeSegment: { BashSafety.isSafeReadOnly(command: $0) }
+                    ) {
+                        await sendHTTPResponse(connection, status: "200 OK", body: "{}")
+                        return
+                    }
+                }
 
                 if let autoReason = await autoApproveReason(for: hookRequest) {
                     try await sendHookResponse(connection, decision: "allow", reason: autoReason)

@@ -95,7 +95,7 @@ struct MessageListView: View {
             Color.clear.frame(height: 1)
                 .padding(.bottom, 16)
         }
-        .opacity(isSessionReady ? 1 : 0)
+        .opacity(isSessionReady && chatBridge.sessionKey == (windowState.currentSessionId ?? windowState.newSessionKey) ? 1 : 0)
         .scrollPosition($scrollPosition)
         .defaultScrollAnchor(.bottom)
         .onScrollGeometryChange(for: Bool.self) { geo in
@@ -173,7 +173,6 @@ struct MessageListView: View {
 
     private func rebuildSettledItems() {
         let messages = settledOnlyMessages(from: chatBridge.messages)
-        print("[UI] rebuildSettledItems bridgeKey=\(chatBridge.sessionKey.prefix(12)) window=\((windowState.currentSessionId ?? "nil").prefix(12)) items=\(messages.count)")
         var t = Transaction()
         t.animation = nil
         withTransaction(t) { settledItems = messages }

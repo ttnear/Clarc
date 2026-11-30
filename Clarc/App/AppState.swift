@@ -2532,25 +2532,22 @@ final class AppState {
         guard let summary = allSessionSummaries.first(where: { $0.id == id }),
               let project = projects.first(where: { $0.id == summary.projectId }) else { return }
 
+        selectProject(project, in: window)
+        let epoch = window.selectionEpoch
         window.setSessionSwitchTask(Task { [weak self] in
             guard let self else { return }
             guard !Task.isCancelled else { return }
-            selectProject(project, in: window)
-            let epoch = window.selectionEpoch
-            guard !Task.isCancelled else { return }
-            if let s = allSessionSummaries.first(where: { $0.id == id }) {
-                let session = s.makeSession()
-                if sessionStates[session.id] == nil,
-                   let full = await persistence.loadFullSession(summary: s, cwd: project.path) {
-                    // The disk load is slow; drop the switch if the user chose something else meanwhile.
-                    guard !Task.isCancelled, window.selectionEpoch == epoch else { return }
-                    switchToSession(full, messages: full.messages, in: window)
-                } else {
-                    switchToSession(session, in: window)
-                }
-                window.requestInputFocus = true
-                await didSwitchToSession(session)
+            let session = summary.makeSession()
+            let full = sessionStates[session.id] == nil
+                ? await persistence.loadFullSession(summary: summary, cwd: project.path) : nil
+            guard !Task.isCancelled, window.selectionEpoch == epoch else { return }
+            if let full {
+                switchToSession(full, messages: full.messages, in: window)
+            } else {
+                switchToSession(session, in: window)
             }
+            window.requestInputFocus = true
+            await didSwitchToSession(session)
         })
     }
 
