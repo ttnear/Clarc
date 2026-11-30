@@ -594,5 +594,29 @@
         type="application/octet-stream"
         sparkle:edSignature="B9RhcO63kz1zqW4Qu+sCa0b/dVXWc+D6ebgpN7SdnY05v/rQKJV1lUwVdWjCnhslaWEw9wkMHhyOHZ75DPeGDA==" />
     </item>
+    <item>
+      <title>Clarc v1.5.0</title>
+      <sparkle:version>40</sparkle:version>
+      <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <pubDate>Mon, 30 Nov 2026 00:54:06 +0000</pubDate>
+      <description><![CDATA[
+<h3>Changed</h3>
+<ul>
+  <li>Opening a project starts a fresh chat. Previous conversations remain available in the sidebar.</li>
+  <li>Clarc now recognizes Claude Code permission settings for supported Bash commands and tools, including MCP tools. Claude Code evaluates matching requests using its normal permission checks.</li>
+</ul>
+<h3>Fixed</h3>
+<ul>
+  <li>Switching conversations or starting a new chat now updates the message list when the selected session loads.</li>
+  <li>Fixed a build issue with chat bubbles when Xcode uses default Main Actor isolation.</li>
+</ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/ttnear/Clarc/releases/download/v1.5.0/Clarc-1.5.0.zip"
+        length="6472453"
+        type="application/octet-stream"
+        sparkle:edSignature="nk7zBo3U+j/W1fhaEzcjAa5WKkoTzAs/0M1rauBm/PUGB8MkJ/9njfpYBIPWLqY4PRpHp9gjxVtr1vhOhypNAA==" />
+    </item>
   </channel>
 </rss>
