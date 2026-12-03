@@ -8,6 +8,9 @@ public enum StreamEvent: Sendable {
     case user(UserMessage)
     case result(ResultEvent)
     case rateLimitEvent(RateLimitInfo)
+    case codexText(String, reasoningID: String?)
+    case codexTurn(String)
+    case codexTool(ToolCall)
     case unknown(String)
 }
 

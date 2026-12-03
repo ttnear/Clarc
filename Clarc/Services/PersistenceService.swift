@@ -59,7 +59,7 @@ actor PersistenceService {
                 )
             )
 
-        case .legacyClarc:
+        case .legacyClarc, .codex:
             let dir = baseURL
                 .appendingPathComponent("sessions")
                 .appendingPathComponent(session.projectId.uuidString)
@@ -100,7 +100,7 @@ actor PersistenceService {
                 guard var summary = decode(ChatSession.Summary.self, from: url) else { return nil }
                 // Files saved before this change may decode as `.legacyClarc`
                 // already (default), but be defensive.
-                if summary.origin != .legacyClarc {
+                if summary.origin == .cliBacked {
                     summary = ChatSession.Summary(
                         id: summary.id, projectId: summary.projectId, title: summary.title,
                         createdAt: summary.createdAt, updatedAt: summary.updatedAt,
@@ -158,7 +158,7 @@ actor PersistenceService {
             // it survives, the merge in AppState falls back to it after the
             // jsonl is gone and the entry resurrects on the next reload.
             try removeLegacySessionFile(projectId: projectId, sessionId: sessionId)
-        case .legacyClarc:
+        case .legacyClarc, .codex:
             try removeLegacySessionFile(projectId: projectId, sessionId: sessionId)
         }
     }
@@ -185,7 +185,7 @@ actor PersistenceService {
                 cwd: cwd,
                 projectId: summary.projectId
             )
-        case .legacyClarc:
+        case .legacyClarc, .codex:
             return loadLegacySessionSync(projectId: summary.projectId, sessionId: summary.id)
         }
     }

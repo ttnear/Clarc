@@ -150,9 +150,23 @@ final class AppState {
 
     // MARK: - Model
 
-    static let availableModels = ["default", "best", "fable", "opus", "opus[1m]", "opusplan", "sonnet", "sonnet[1m]", "haiku"]
+    let codex = CodexService()
+    var codexRequests: [CodexRequest] = []
+    var codexInstalled = false
+    var codexCatalog: [CodexService.Model] = []
+    var codexModels: [String] { codexCatalog.map { CodexService.prefix + $0.id } }
+    func efforts(for model: String) -> [String] {
+        guard model.hasPrefix(CodexService.prefix) else { return Self.availableSessionEfforts }
+        let selected = codexCatalog.first { CodexService.prefix + $0.id == model || (model == CodexService.defaultModel && $0.isDefault) }
+        return selected?.efforts ?? []
+    }
+    var availableModels: [String] { Self.claudeModels + (codexInstalled ? [CodexService.defaultModel] + codexModels : []) }
+    static let claudeModels = ["default", "best", "fable", "opus", "opus[1m]", "opusplan", "sonnet", "sonnet[1m]", "haiku"]
 
     static func modelDisplayName(_ model: String) -> String {
+        if model.hasPrefix(CodexService.prefix) {
+            return model == CodexService.defaultModel ? "Codex (Default)" : "Codex · " + model.dropFirst(CodexService.prefix.count)
+        }
         switch model {
         case "default": return "Default"
         case "best": return "Best"
@@ -312,10 +326,20 @@ final class AppState {
 
     /// Sets the model for the current session and persists it in the session state.
     func setSessionModel(_ model: String, in window: WindowState) {
+        if let sid = window.currentSessionId,
+           let origin = allSessionSummaries.first(where: { $0.id == sid })?.origin,
+           (origin == .codex) != model.hasPrefix(CodexService.prefix) {
+            let draft = window.inputText
+            startNewChat(in: window)
+            window.inputText = draft
+        }
+        if let project = window.selectedProject { UserDefaults.standard.set(model, forKey: "projectModel-" + project.id.uuidString) }
+        if let effort = window.sessionEffort, !efforts(for: model).contains(effort) { window.sessionEffort = nil }
         window.sessionModel = model
         let key = window.currentSessionId ?? window.newSessionKey
         updateState(key) { state in
             state.model = model
+            state.effort = window.sessionEffort
             // Drop the cached CLI-reported name so the status line reflects the
             // user's choice immediately; the next system event will refill it.
             state.activeModelName = nil
@@ -365,6 +389,14 @@ final class AppState {
 
     var permissionMode: PermissionMode = .default {
         didSet { UserDefaults.standard.set(permissionMode.rawValue, forKey: "selectedPermissionMode") }
+    }
+
+    var codexPermissionMode = PermissionMode(rawValue: UserDefaults.standard.string(forKey: "codexPermissionMode") ?? "") ?? .default {
+        didSet { UserDefaults.standard.set(codexPermissionMode.rawValue, forKey: "codexPermissionMode") }
+    }
+
+    func defaultPermissionMode(for model: String) -> PermissionMode {
+        model.hasPrefix(CodexService.prefix) ? codexPermissionMode : permissionMode
     }
 
     // MARK: - GitHub
@@ -562,7 +594,20 @@ final class AppState {
             watchProjectDirectory(project)
         }
 
-        if claudeInstalled && !onboardingCompleted {
+        let path = await claude.resolvedShellPath()
+        let hasCodex = path.split(separator: ":").contains {
+            FileManager.default.isExecutableFile(atPath: String($0) + "/codex")
+        }
+        codexInstalled = hasCodex
+        if hasCodex {
+            if !claudeInstalled && UserDefaults.standard.string(forKey: "selectedModel") == nil {
+                selectedModel = CodexService.defaultModel
+            }
+            Task {
+                codexCatalog = (try? await codex.models(path: path)) ?? []
+            }
+        }
+        if (claudeInstalled || hasCodex) && !onboardingCompleted {
             onboardingCompleted = true
             UserDefaults.standard.set(true, forKey: "onboardingCompleted")
         }
@@ -652,8 +697,12 @@ final class AppState {
             guard let self, let window else { return }
             await self.forkFromHere(messageId: messageId, in: window)
         }
-        bridge.fetchRateLimitHandler = {
-            await RateLimitService.shared.fetchUsage()
+        bridge.fetchRateLimitHandler = { [weak self, weak window] in
+            guard let self, let window else { return nil }
+            if (window.sessionModel ?? self.selectedModel).hasPrefix(CodexService.prefix) {
+                return try? await self.codex.rateLimits(path: self.claude.resolvedShellPath())
+            }
+            return await RateLimitService.shared.fetchUsage()
         }
 
         startBridgeObservation(bridge, for: window)
@@ -673,6 +722,7 @@ final class AppState {
                 bridge.isThinking = state.isThinking
                 bridge.streamingStartDate = state.streamingStartDate
                 bridge.lastTurnContextUsedPercentage = state.lastTurnContextUsedPercentage
+                bridge.usesCodex = (window.sessionModel ?? selectedModel).hasPrefix(CodexService.prefix)
                 bridge.modelDisplayName = modelDisplayName(for: window.sessionModel ?? selectedModel, in: window)
                 bridge.sessionStats = ChatSessionStats(
                     costUsd: state.costUsd,
@@ -719,6 +769,10 @@ final class AppState {
         window.currentSessionId = nil
         sessionStates.removeValue(forKey: window.newSessionKey)
         lastCommittedReloadKey.removeValue(forKey: window.newSessionKey)
+        if (window.sessionModel ?? selectedModel).hasPrefix(CodexService.prefix), index > 0 {
+            window.currentSessionId = key
+            guard await forkCodex(snapshot: Array(snapshot[..<index]), sessionID: key, in: window) else { return }
+        }
         await sendPrompt(trimmed, skipAppendingUserMessage: true, initialMessages: snapshot, in: window)
     }
 
@@ -741,6 +795,22 @@ final class AppState {
 
         if isStreaming(in: window) {
             await cancelStreaming(in: window)
+        }
+
+        if (window.sessionModel ?? selectedModel).hasPrefix(CodexService.prefix),
+           let index = snapshot.firstIndex(where: { $0.id == messageId }) {
+            // A Codex fork boundary is a complete turn. Branch before a selected
+            // user prompt and leave that prompt available to edit.
+            let count = message.role == .user ? index : index + 1
+            if count == 0 {
+                let model = window.sessionModel
+                startNewChat(in: window)
+                window.sessionModel = model
+            } else {
+                guard await forkCodex(snapshot: Array(snapshot.prefix(count)), sessionID: sid, in: window) else { return }
+            }
+            if message.role == .user { window.inputText = message.content }
+            return
         }
 
         guard let newSid = await cliStore.forkSession(
@@ -770,6 +840,28 @@ final class AppState {
         allSessionSummaries.insert(forked.summary, at: 0)
         switchToSession(forked, messages: forked.messages, in: window)
         window.requestInputFocus = true
+    }
+
+    private func forkCodex(snapshot: [ChatMessage], sessionID: String, in window: WindowState) async -> Bool {
+        guard let project = window.selectedProject, let lastTurn = snapshot.compactMap(\.codexTurnID).last else {
+            addErrorMessage("No completed Codex turn at this point.", in: window)
+            return false
+        }
+        do {
+            let response = try await codex.call(path: claude.resolvedShellPath(), method: "thread/fork",
+                params: ["threadId": sessionID, "lastTurnId": lastTurn, "cwd": project.path])
+            guard let thread = response["thread"] as? [String: Any], let sid = thread["id"] as? String else {
+                throw CodexConnection.error("Codex returned no forked thread ID")
+            }
+            let session = ChatSession(id: sid, projectId: project.id, title: snapshot.first?.content ?? "Codex",
+                messages: snapshot, model: window.sessionModel ?? selectedModel, effort: window.sessionEffort,
+                permissionMode: window.sessionPermissionMode, origin: .codex)
+            try await persistence.saveSession(session)
+            allSessionSummaries.insert(session.summary, at: 0)
+            guard window.currentSessionId == sessionID else { return false }
+            switchToSession(session, messages: snapshot, in: window)
+            return true
+        } catch { handleError(error, in: window); return false }
     }
 
     // MARK: - Send Message
@@ -816,6 +908,16 @@ final class AppState {
         let parts = text.split(separator: " ", maxSplits: 1)
         let command = parts.first.map { String($0.dropFirst()) } ?? ""
 
+        if (window.sessionModel ?? selectedModel).hasPrefix(CodexService.prefix) {
+            if command == "codex" {
+                await launchTerminal(title: "Codex", in: window)
+                return true
+            }
+            if SlashCommandRegistry.codexTerminalCommands.contains(command) {
+                await sendInteractiveCommand(text, in: window)
+                return true
+            }
+        }
         switch command {
         case "clear", "reset", "new":
             startNewChat(in: window)
@@ -823,7 +925,9 @@ final class AppState {
         case "model":
             if parts.count > 1 {
                 let arg = String(parts[1]).trimmingCharacters(in: .whitespaces).lowercased()
-                let matched = Self.availableModels.first { $0 == arg } ?? Self.availableModels.first { arg.contains($0) } ?? arg
+                let matched = availableModels.first { $0 == arg || $0 == CodexService.prefix + arg }
+                    ?? (arg == "codex" ? CodexService.defaultModel : nil)
+                    ?? Self.claudeModels.first { arg.contains($0) } ?? arg
                 setSessionModel(matched, in: window)
             } else {
                 window.showModelPicker = true
@@ -832,7 +936,7 @@ final class AppState {
         case "effort":
             if parts.count > 1 {
                 let arg = String(parts[1]).trimmingCharacters(in: .whitespaces).lowercased()
-                setSessionEffort(Self.availableSessionEfforts.contains(arg) ? arg : nil, in: window)
+                setSessionEffort(efforts(for: window.sessionModel ?? selectedModel).contains(arg) ? arg : nil, in: window)
             } else {
                 window.showEffortPicker = true
             }
@@ -892,9 +996,26 @@ final class AppState {
             return
         }
 
+        var executable = "/bin/zsh"
         let arguments: [String]
         if rawShell {
             arguments = ["-il"]
+        } else if (window.sessionModel ?? selectedModel).hasPrefix(CodexService.prefix) {
+            let model = window.sessionModel ?? selectedModel
+            let mode = window.sessionPermissionMode ?? defaultPermissionMode(for: model)
+            let policy = CodexService.policy(for: mode)
+            var options = ["--sandbox", policy.sandbox, "--ask-for-approval", policy.approval,
+                           "-c", "approvals_reviewer=" + policy.reviewer]
+            let resolved = model == CodexService.defaultModel ? codexCatalog.first(where: { $0.isDefault })?.id : String(model.dropFirst(CodexService.prefix.count))
+            if let resolved { options += ["--model", resolved] }
+            if let effort = window.sessionEffort ?? (selectedEffort == "auto" ? nil : selectedEffort), efforts(for: model).contains(effort) {
+                options += ["-c", "model_reasoning_effort=" + effort]
+            }
+            if let sid = window.currentSessionId, UUID(uuidString: sid) != nil {
+                options = ["resume"] + options + [sid]
+            }
+            executable = "/usr/bin/env"
+            arguments = ["PATH=" + (await claude.resolvedShellPath()), "codex"] + options
         } else {
             guard let binary = await claude.findClaudeBinary() else {
                 handleError(AppError.claudeNotInstalled, in: window)
@@ -905,7 +1026,7 @@ final class AppState {
 
         window.interactiveTerminal = InteractiveTerminalState(
             title: title,
-            executable: "/bin/zsh",
+            executable: executable,
             arguments: arguments,
             currentDirectory: project.path,
             initialCommand: initialCommand,
@@ -960,12 +1081,14 @@ final class AppState {
         let isPending = window.currentSessionId.map { window.pendingPlaceholderIds.contains($0) } ?? false
         let cliSessionId: String? = (isNewSession || isPending) ? nil : window.currentSessionId
 
+        let model = window.sessionModel ?? selectedModel
+        let origin: SessionOrigin = model.hasPrefix(CodexService.prefix) ? .codex : .cliBacked
         if isNewSession {
             window.selectionEpoch &+= 1
             let tempId = "pending-\(streamId.uuidString)"
             window.currentSessionId = tempId
             window.insertPendingPlaceholder(tempId)
-            let snapModel = window.sessionModel
+            let snapModel = window.sessionModel ?? selectedModel
             let snapEffort = window.sessionEffort
             let snapPermission = window.sessionPermissionMode
             updateState(tempId) { state in
@@ -998,30 +1121,14 @@ final class AppState {
             state.streamingStartDate = Date()
             state.streamingTail = StreamingTail()
         }
-        await permission.refreshRunToken()
-
-        let currentPermissionMode = window.sessionPermissionMode ?? permissionMode
+        let currentPermissionMode = window.sessionPermissionMode ?? defaultPermissionMode(for: model)
         let currentEffort = window.sessionEffort ?? (selectedEffort == "auto" ? nil : selectedEffort)
-        // Always register a hook file — even in bypassPermissions mode, AskUserQuestion
-        // needs the hook to deliver the user's answer. The matcher narrows accordingly.
-        var hookSettingsPath: String?
-        do {
-            hookSettingsPath = try await permission.writeHookSettingsFile(
-                permissionMode: currentPermissionMode,
-                ultracode: currentEffort == "ultracode"
-            )
-        } catch {
-            logger.error("Failed to write hook settings: \(error.localizedDescription)")
-        }
-
-        // Resume already has the sid; new sessions register on first system event.
-        if let sid = cliSessionId {
-            await permission.registerSession(sid: sid, projectKey: project.path, mode: currentPermissionMode)
-        }
+        let hookSettingsPath = await prepareClaudeHooks(model: model, sessionID: cliSessionId, cwd: project.path,
+                                                        mode: currentPermissionMode, effort: currentEffort)
 
         if isNewSession {
             let titleText = prompt.count > 50 ? String(prompt.prefix(50)) + "..." : prompt
-            let placeholder = ChatSession(id: sessionKey, projectId: project.id, title: titleText, messages: [], origin: .cliBacked)
+            let placeholder = ChatSession(id: sessionKey, projectId: project.id, title: titleText, messages: [], model: model, origin: origin)
             allSessionSummaries.insert(placeholder.summary, at: 0)
         } else {
             await saveCurrentSession(in: window)
@@ -1035,7 +1142,8 @@ final class AppState {
                 cwd: project.path,
                 cliSessionId: cliSessionId,
                 internalSessionKey: sessionKey,
-                model: window.sessionModel ?? self.selectedModel,
+                model: model,
+                images: attachments.filter { $0.type == .image }.map(\.path),
                 effort: currentEffort,
                 hookSettingsPath: hookSettingsPath,
                 permissionMode: currentPermissionMode,
@@ -1047,6 +1155,17 @@ final class AppState {
             }
         }
         sessionStates[sessionKey, default: SessionStreamState()].streamTask = task
+    }
+
+    private func prepareClaudeHooks(model: String, sessionID: String?, cwd: String, mode: PermissionMode, effort: String?) async -> String? {
+        guard !model.hasPrefix(CodexService.prefix) else { return nil }
+        await permission.refreshRunToken()
+        if let sessionID { await permission.registerSession(sid: sessionID, projectKey: cwd, mode: mode) }
+        do { return try await permission.writeHookSettingsFile(permissionMode: mode, ultracode: effort == "ultracode") }
+        catch {
+            logger.error("Failed to write hook settings: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     // MARK: - Stream Processing
@@ -1144,6 +1263,7 @@ final class AppState {
         cliSessionId: String?,
         internalSessionKey: String,
         model: String?,
+        images: [String] = [],
         effort: String? = nil,
         hookSettingsPath: String?,
         permissionMode: PermissionMode = .default,
@@ -1155,17 +1275,36 @@ final class AppState {
 
         var sessionKey = internalSessionKey
 
-        let stream = await claude.send(
-            streamId: streamId,
-            prompt: prompt,
-            cwd: cwd,
-            sessionId: cliSessionId,
-            model: model,
-            effort: effort,
-            hookSettingsPath: hookSettingsPath,
-            permissionMode: permissionMode
-        )
-
+        let isCodex = model?.hasPrefix(CodexService.prefix) == true
+        let stream: AsyncStream<StreamEvent>
+        if isCodex, let model {
+            let path = await claude.resolvedShellPath()
+            guard !Task.isCancelled else { return }
+            if model == CodexService.defaultModel, codexCatalog.isEmpty {
+                codexCatalog = (try? await codex.models(path: path)) ?? []
+                guard !Task.isCancelled else { return }
+            }
+            let effectiveModel: String
+            if model == CodexService.defaultModel, let accountDefault = codexCatalog.first(where: { $0.isDefault }) {
+                effectiveModel = CodexService.prefix + accountDefault.id
+            } else { effectiveModel = model }
+            stream = codex.send(id: streamId, path: path, cwd: cwd, session: cliSessionId, model: effectiveModel,
+                                effort: effort.flatMap { efforts(for: model).contains($0) ? $0 : nil }, mode: permissionMode, prompt: prompt, images: images) { [weak self] method, params, reply in
+                self?.codexRequests.append(.init(streamID: streamId, window: window, cwd: cwd, method: method, params: params, reply: reply))
+            }
+        } else {
+            stream = await claude.send(
+                streamId: streamId,
+                prompt: prompt,
+                cwd: cwd,
+                sessionId: cliSessionId,
+                model: model,
+                effort: effort,
+                hookSettingsPath: hookSettingsPath,
+                permissionMode: permissionMode
+            )
+        }
+        defer { codexRequests.removeAll { $0.streamID == streamId } }
         startFlushTimer(for: sessionKey)
 
         var eventCount = 0
@@ -1217,7 +1356,7 @@ final class AppState {
                     // would re-key state to a bogus id and insert a phantom history entry that
                     // vanishes when the turn ends and the list is rebuilt from disk.
                     if systemEvent.subtype == "init", let sid = systemEvent.sessionId {
-                        await permission.registerSession(sid: sid, projectKey: cwd, mode: permissionMode)
+                        if !isCodex { await permission.registerSession(sid: sid, projectKey: cwd, mode: permissionMode) }
                         if sessionKey != sid {
                             let oldKey = sessionKey
                             if let state = sessionStates.removeValue(forKey: oldKey) {
@@ -1276,7 +1415,7 @@ final class AppState {
                                 } else {
                                     title = "New Session"
                                 }
-                                let newSession = ChatSession(id: sid, projectId: project.id, title: title, messages: [], updatedAt: Date(), origin: .cliBacked)
+                                let newSession = ChatSession(id: sid, projectId: project.id, title: title, messages: [], updatedAt: Date(), model: model, origin: isCodex ? .codex : .cliBacked)
                                 allSessionSummaries.insert(newSession.summary, at: 0)
                             }
                         }
@@ -1288,6 +1427,35 @@ final class AppState {
                         }
                     }
 
+                case .codexTurn(let id):
+                    updateState(sessionKey) { state in
+                        if let index = state.committedMessages.lastIndex(where: { $0.role == .user }) {
+                            state.committedMessages[index].codexTurnID = id
+                        }
+                    }
+                case .codexText(let text, let reasoningID):
+                    if let reasoningID {
+                        flushPendingUpdates(for: sessionKey)
+                        updateState(sessionKey) { state in
+                            if state.streamingTail!.messages.last?.role != .assistant {
+                                state.streamingTail!.messages.append(ChatMessage(role: .assistant, isStreaming: true))
+                            }
+                            let last = state.streamingTail!.messages.count - 1
+                            state.streamingTail!.messages[last].appendThinkingDelta(text, blockId: reasoningID)
+                        }
+                    } else {
+                        updateState(sessionKey) { $0.streamingTail!.textDeltaBuffer += text }
+                    }
+                case .codexTool(let tool):
+                    flushPendingUpdates(for: sessionKey)
+                    updateState(sessionKey) { state in
+                        if state.streamingTail!.messages.last?.role != .assistant {
+                            state.streamingTail!.messages.append(ChatMessage(role: .assistant, isStreaming: true))
+                        }
+                        let last = state.streamingTail!.messages.count - 1
+                        state.streamingTail!.messages[last].appendToolCall(tool)
+                        state.streamingTail!.needsNewMessage = true
+                    }
                 case .assistant(let assistantMessage):
                     logger.debug("[Stream:UI] event #\(eventCount) .assistant (gap=\(String(format: "%.1f", gap))s, blocks=\(assistantMessage.content.count))")
                     // Extract text only when no text_delta has been received in the current turn.
@@ -1332,6 +1500,7 @@ final class AppState {
                     }
 
                     finalizeStreamSession(for: sessionKey) { state in
+                        if let context = resultEvent.contextWindow { state.lastTurnContextUsedPercentage = context.usedPercentage }
                         if let cost = resultEvent.totalCostUsd { state.costUsd = cost }
                         // Prefer the CLI-reported duration, but fall back to wall-clock
                         // when the result event omits duration_ms (or reports 0). Without
@@ -1358,7 +1527,7 @@ final class AppState {
                     if isFg {
                         window.currentSessionId = resultEvent.sessionId
                         if resultEvent.isError {
-                            let errText = await claude.consumeStderr(for: streamId) ?? "Claude returned an error."
+                            let errText = isCodex ? codex.takeError(streamId) ?? "Codex turn failed" : await claude.consumeStderr(for: streamId) ?? "Claude returned an error."
                             addErrorMessage(errText, in: window)
                         }
                     }
@@ -1369,14 +1538,14 @@ final class AppState {
                         messages: stateForSession(sessionKey).allMessages
                     )
 
-                    reloadCommittedFromDisk(sessionId: resultEvent.sessionId, projectId: projectId, cwd: cwd)
+                    if !isCodex { reloadCommittedFromDisk(sessionId: resultEvent.sessionId, projectId: projectId, cwd: cwd) }
 
                     if !resultEvent.isError {
                         let sid = resultEvent.sessionId
                         let key = sessionKey
                         let cwdCapture = cwd
                         Task { [weak self] in
-                            guard let self else { return }
+                            guard let self, !isCodex else { return }
                             if let pct = await claude.fetchContextPercentage(sessionId: sid, cwd: cwdCapture) {
                                 updateState(key) { $0.lastTurnContextUsedPercentage = pct }
                                 await persistence.updateContextPercent(sessionId: sid, percent: pct)
@@ -1427,7 +1596,7 @@ final class AppState {
 
             // Consume any remaining stderr — used as error message content below.
             // If already consumed at result.isError time, this returns nil.
-            let stderrOutput = await claude.consumeStderr(for: streamId)
+            let stderrOutput = isCodex ? codex.takeError(streamId) : await claude.consumeStderr(for: streamId)
 
             if eventCount == 0 {
                 // User cancellation revokes activeStreamId or cancels the task — distinguish
@@ -1749,6 +1918,7 @@ final class AppState {
         sessionStates[key]?.activeStreamId = nil
 
         if let streamToCancel {
+            codex.cancel(streamToCancel)
             await claude.cancel(streamId: streamToCancel)
         }
 
@@ -1898,7 +2068,7 @@ final class AppState {
            !state.allMessages.isEmpty {
             let existing = allSessionSummaries.first(where: { $0.id == currentId })
             let title = existing?.title ?? "Session"
-            let session = ChatSession(id: currentId, projectId: currentProject.id, title: title, messages: state.allMessages, updatedAt: lastResponseDate(from: state.allMessages), isCompleted: existing?.isCompleted ?? false)
+            let session = ChatSession(id: currentId, projectId: currentProject.id, title: title, messages: state.allMessages, updatedAt: lastResponseDate(from: state.allMessages), isPinned: existing?.isPinned ?? false, isCompleted: existing?.isCompleted ?? false, model: state.model, effort: state.effort, permissionMode: state.permissionMode, origin: existing?.origin ?? .cliBacked)
             Task {
                 do { try await self.persistence.saveSession(session) }
                 catch { self.logger.error("Failed to save current session before project switch: \(error.localizedDescription)") }
@@ -2219,7 +2389,7 @@ final class AppState {
             }
         }
 
-        window.sessionModel = sessionStates[session.id]?.model ?? session.model
+        window.sessionModel = sessionStates[session.id]?.model ?? session.model ?? (selectedModel.hasPrefix(CodexService.prefix) ? "default" : selectedModel)
         window.sessionEffort = sessionStates[session.id]?.effort ?? session.effort
         window.sessionPermissionMode = sessionStates[session.id]?.permissionMode ?? session.permissionMode
         window.inputText = window.draftTexts[session.id] ?? ""
@@ -2253,9 +2423,10 @@ final class AppState {
             allSessionSummaries[idx] = s
         }
 
+        let outgoingProject = window.selectedProject
         Task { [weak self] in
             guard let self else { return }
-            if !outgoingMessages.isEmpty, let project = window.selectedProject {
+            if !outgoingMessages.isEmpty, let project = outgoingProject {
                 let existing = allSessionSummaries.first(where: { $0.id == outgoingId })
                 let title = existing?.title ?? "Session"
                 // Carry over the Clarc-owned sidecar fields and status-bar stats so
@@ -2268,6 +2439,7 @@ final class AppState {
                     title: title,
                     messages: outgoingMessages,
                     updatedAt: lastResponseDate(from: outgoingMessages),
+                    isPinned: existing?.isPinned ?? false,
                     isCompleted: existing?.isCompleted ?? false,
                     model: outgoingState?.model ?? existing?.model,
                     effort: outgoingState?.effort ?? existing?.effort,
@@ -2364,7 +2536,7 @@ final class AppState {
         saveQueue(in: window)
         releaseOutgoingSession(window.currentSessionId, in: window)
         window.currentSessionId = nil
-        window.sessionModel = nil
+        window.sessionModel = window.selectedProject.flatMap { UserDefaults.standard.string(forKey: "projectModel-" + $0.id.uuidString) }
         window.sessionEffort = nil
         window.sessionPermissionMode = nil
         sessionStates.removeValue(forKey: window.newSessionKey)
@@ -2410,7 +2582,7 @@ final class AppState {
         var updated: ChatSession = switch summary.origin {
         case .cliBacked:
             summary.makeSession()
-        case .legacyClarc:
+        case .legacyClarc, .codex:
             persistence.loadLegacySessionSync(projectId: session.projectId, sessionId: session.id) ?? session
         }
         mutate(&updated)
@@ -2717,7 +2889,7 @@ final class AppState {
         let sessionModel = sessionStates[sessionId]?.model
         let sessionEffort = sessionStates[sessionId]?.effort
         let sessionPermissionMode = sessionStates[sessionId]?.permissionMode
-        let origin = existing?.origin ?? .cliBacked
+        let origin = sessionModel?.hasPrefix(CodexService.prefix) == true ? SessionOrigin.codex : existing?.origin ?? .cliBacked
         let isCompleted = existing?.isCompleted ?? false
         // Persist the status-bar stats so they survive session switches and app
         // restarts. The context % may still be nil here (it arrives async after a
@@ -2731,7 +2903,7 @@ final class AppState {
         let totalDurationMs = [sessionStates[sessionId]?.durationMs, existing?.totalDurationMs]
             .compactMap { $0 }
             .max()
-        let session = ChatSession(id: sessionId, projectId: projectId, title: title, messages: messages, updatedAt: lastResponseDate(from: messages), isCompleted: isCompleted, model: sessionModel, effort: sessionEffort, permissionMode: sessionPermissionMode, origin: origin, contextPercent: contextPercent, totalDurationMs: totalDurationMs)
+        let session = ChatSession(id: sessionId, projectId: projectId, title: title, messages: messages, updatedAt: lastResponseDate(from: messages), isPinned: existing?.isPinned ?? false, isCompleted: isCompleted, model: sessionModel, effort: sessionEffort, permissionMode: sessionPermissionMode, origin: origin, contextPercent: contextPercent, totalDurationMs: totalDurationMs)
 
         do {
             try await persistence.saveSession(session)
@@ -2823,18 +2995,11 @@ final class AppState {
             state.streamingTail = StreamingTail()
         }
 
-        await permission.refreshRunToken()
-
-        let currentPermissionMode = sessionStates[sessionKey]?.permissionMode ?? permissionMode
         let effort = sessionStates[sessionKey]?.effort ?? (selectedEffort == "auto" ? nil : selectedEffort)
-        // Always register the hook file: bypassPermissions still needs it for AskUserQuestion.
-        var hookSettingsPath: String?
-        do { hookSettingsPath = try await permission.writeHookSettingsFile(permissionMode: currentPermissionMode, ultracode: effort == "ultracode") }
-        catch { logger.error("Failed to write hook settings for background queue: \(error.localizedDescription)") }
-
-        await permission.registerSession(sid: sessionKey, projectKey: cwd, mode: currentPermissionMode)
-
         let model = sessionStates[sessionKey]?.model ?? selectedModel
+        let currentPermissionMode = sessionStates[sessionKey]?.permissionMode ?? defaultPermissionMode(for: model)
+        let hookSettingsPath = await prepareClaudeHooks(model: model, sessionID: sessionKey, cwd: cwd,
+                                                        mode: currentPermissionMode, effort: effort)
         let task = Task { [weak self, window] in
             guard let self else { return }
             await self.processStream(
@@ -2844,6 +3009,7 @@ final class AppState {
                 cliSessionId: sessionKey,
                 internalSessionKey: sessionKey,
                 model: model,
+                images: resolvedAttachments.filter { $0.type == .image }.map(\.path),
                 effort: effort,
                 hookSettingsPath: hookSettingsPath,
                 permissionMode: currentPermissionMode,

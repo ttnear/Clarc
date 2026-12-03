@@ -19,6 +19,7 @@ public final class ChatBridge {
     public var isThinking: Bool = false
     public var streamingStartDate: Date?
     public var lastTurnContextUsedPercentage: Double?
+    public var usesCodex = false
     public var modelDisplayName: String = ""
     public var sessionStats: ChatSessionStats = ChatSessionStats()
     public var autoPreviewSettings: AttachmentAutoPreviewSettings = AttachmentAutoPreviewSettings()

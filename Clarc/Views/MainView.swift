@@ -90,6 +90,7 @@ struct MainView: View {
                 .navigationTitle({
                     let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
                     let base = "Clarc(\(appVersion))"
+                    if (windowState.sessionModel ?? appState.selectedModel).hasPrefix(CodexService.prefix) { return base + " — Codex" }
                     if let cliVersion = appState.claudeVersion {
                         return "\(base) — CC \(cliVersion)"
                     }
@@ -718,7 +719,7 @@ struct ChatToolbarControls: View {
         self.placement = placement
     }
 
-    private var effectiveMode: PermissionMode { windowState.sessionPermissionMode ?? appState.permissionMode }
+    private var effectiveMode: PermissionMode { windowState.sessionPermissionMode ?? appState.defaultPermissionMode(for: effectiveModel) }
     private var effectiveModel: String { windowState.sessionModel ?? appState.selectedModel }
 
     var body: some View {
@@ -750,7 +751,7 @@ struct ChatToolbarControls: View {
 
             Menu {
                 Section("Model Picker") {
-                    ForEach(AppState.availableModels, id: \.self) { model in
+                    ForEach(appState.availableModels, id: \.self) { model in
                         Button {
                             appState.setSessionModel(model, in: windowState)
                         } label: {
@@ -778,7 +779,7 @@ struct ChatToolbarControls: View {
                         if windowState.sessionEffort == nil { Image(systemName: "checkmark") }
                     }
                     Divider()
-                    ForEach(AppState.availableSessionEfforts, id: \.self) { effort in
+                    ForEach(appState.efforts(for: effectiveModel), id: \.self) { effort in
                         Button {
                             appState.setSessionEffort(effort, in: windowState)
                         } label: {
@@ -869,7 +870,13 @@ struct ChatDetailModifiers: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if let request = windowState.pendingPermissions.first {
+                if let request = appState.codexRequests.first(where: { $0.window === windowState }) {
+                    ZStack {
+                        Color.black.opacity(0.4).ignoresSafeArea()
+                        CodexRequestView(request: request) { appState.codexRequests.removeAll { $0.id == request.id } }
+                            .id(request.id)
+                    }
+                } else if let request = windowState.pendingPermissions.first {
                     ZStack {
                         Color.black.opacity(0.4).ignoresSafeArea()
                         PermissionModal(request: request)
@@ -913,36 +920,45 @@ struct ModelPickerSheet: View {
                 .font(.headline)
                 .foregroundStyle(ClaudeTheme.textPrimary)
 
-            VStack(spacing: 8) {
-                ForEach(AppState.availableModels.indices, id: \.self) { index in
-                    let model = AppState.availableModels[index]
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(AppState.modelDisplayName(model))
-                                .font(.system(size: ClaudeTheme.size(13), weight: .medium))
-                                .foregroundStyle(ClaudeTheme.textPrimary)
-                            Text(AppState.modelDescription(model))
-                                .font(.system(size: ClaudeTheme.size(11)))
-                                .foregroundStyle(ClaudeTheme.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(appState.availableModels.indices, id: \.self) { index in
+                            let model = appState.availableModels[index]
+                            HStack(alignment: .top) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(AppState.modelDisplayName(model))
+                                        .font(.system(size: ClaudeTheme.size(13), weight: .medium))
+                                        .foregroundStyle(ClaudeTheme.textPrimary)
+                                    let description = AppState.modelDescription(model)
+                                    if !description.isEmpty {
+                                        Text(description)
+                                            .font(.system(size: ClaudeTheme.size(11)))
+                                            .foregroundStyle(ClaudeTheme.textSecondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                Spacer()
+                                if effectiveModel == model {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(ClaudeTheme.accent)
+                                        .padding(.top, 2)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(index == selectedIndex ? ClaudeTheme.accentSubtle : ClaudeTheme.surfacePrimary)
+                            .clipShape(RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall))
+                            .onTapGesture {
+                                appState.setSessionModel(model, in: windowState)
+                                dismiss()
+                            }
                         }
-                        Spacer()
-                        if effectiveModel == model {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(ClaudeTheme.accent)
-                                .padding(.top, 2)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(index == selectedIndex ? ClaudeTheme.accentSubtle : ClaudeTheme.surfacePrimary)
-                    .clipShape(RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall))
-                    .onTapGesture {
-                        appState.setSessionModel(model, in: windowState)
-                        dismiss()
                     }
                 }
+                .onChange(of: selectedIndex) { _, index in proxy.scrollTo(index) }
             }
+            .frame(height: 420)
 
             Text("↑↓ Select  ↵ Confirm  esc Cancel")
                 .font(.caption)
@@ -954,15 +970,15 @@ struct ModelPickerSheet: View {
         .focusable()
         .focused($isFocused)
         .onKeyPress(.upArrow) {
-            selectedIndex = (selectedIndex - 1 + AppState.availableModels.count) % AppState.availableModels.count
+            selectedIndex = (selectedIndex - 1 + appState.availableModels.count) % appState.availableModels.count
             return .handled
         }
         .onKeyPress(.downArrow) {
-            selectedIndex = (selectedIndex + 1) % AppState.availableModels.count
+            selectedIndex = (selectedIndex + 1) % appState.availableModels.count
             return .handled
         }
         .onKeyPress(.return) {
-            appState.setSessionModel(AppState.availableModels[selectedIndex], in: windowState)
+            appState.setSessionModel(appState.availableModels[selectedIndex], in: windowState)
             dismiss()
             return .handled
         }
@@ -971,7 +987,7 @@ struct ModelPickerSheet: View {
             return .handled
         }
         .onAppear {
-            selectedIndex = AppState.availableModels.firstIndex(of: effectiveModel) ?? 0
+            selectedIndex = appState.availableModels.firstIndex(of: effectiveModel) ?? 0
             DispatchQueue.main.async { isFocused = true }
         }
     }
@@ -987,7 +1003,7 @@ struct EffortPickerSheet: View {
     @FocusState private var isFocused: Bool
 
     // 0 = Auto (nil), 1...n = availableSessionEfforts
-    private let items: [String?] = [nil] + AppState.availableSessionEfforts.map { Optional($0) }
+    private var items: [String?] { [nil] + appState.efforts(for: windowState.sessionModel ?? appState.selectedModel).map { Optional($0) } }
 
     private var effectiveEffort: String? { windowState.sessionEffort }
 

@@ -505,7 +505,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
     }
 
     private var slashFilteredCommands: [SlashCommand] {
-        SlashCommandRegistry.filtered(by: slashQuery)
+        SlashCommandRegistry.filtered(by: slashQuery, usesCodex: chatBridge.usesCodex)
     }
 
     private var userMessageHistory: [String] {

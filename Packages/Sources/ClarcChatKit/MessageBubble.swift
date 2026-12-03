@@ -291,7 +291,7 @@ struct MessageBubble: View {
                 }
             }
         }
-        .accessibilityLabel("Assistant: \(text)")
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: - Copy Button

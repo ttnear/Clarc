@@ -69,7 +69,8 @@ struct StatusLineView: View {
         .overlay(alignment: .top) {
             ClaudeTheme.borderSubtle.frame(height: 0.5)
         }
-        .task {
+        .task(id: chatBridge.usesCodex) {
+            rateLimit = nil
             await refreshRateLimit()
             // Retry after 5 seconds if initial load fails
             if rateLimit == nil {
@@ -184,6 +185,9 @@ struct StatusLineView: View {
     }
 
     private func refreshRateLimit() async {
-        rateLimit = await chatBridge.fetchRateLimit()
+        let usesCodex = chatBridge.usesCodex
+        let usage = await chatBridge.fetchRateLimit()
+        guard chatBridge.usesCodex == usesCodex, !Task.isCancelled else { return }
+        rateLimit = usage
     }
 }

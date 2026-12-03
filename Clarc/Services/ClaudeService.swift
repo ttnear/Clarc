@@ -77,7 +77,7 @@ actor ClaudeService {
     ///   1. The user's interactive login shell PATH (captures nvm/asdf/.zshrc init)
     ///   2. Well-known tool directories (Homebrew, npm-global, nvm latest)
     ///   3. The GUI process's existing PATH as a final fallback
-    private func resolvedShellPath() async -> String {
+    func resolvedShellPath() async -> String {
         if let cached = cachedShellPath { return cached }
 
         var paths: [String] = []

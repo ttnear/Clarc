@@ -284,9 +284,6 @@ struct GeneralSettingsTab: View {
                     Text("Skill Marketplace")
                         .font(.system(size: ClaudeTheme.size(13)))
                         .foregroundStyle(.primary)
-                    Text("Browse and manage Claude Code skills")
-                        .font(.system(size: ClaudeTheme.size(11)))
-                        .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: "arrow.up.right.square")
@@ -408,7 +405,7 @@ struct ChatSettingsTab: View {
                 .foregroundStyle(.secondary)
 
             Picker("", selection: selectedModel) {
-                ForEach(AppState.availableModels, id: \.self) { model in
+                ForEach(appState.availableModels, id: \.self) { model in
                     Text(AppState.modelDisplayName(model)).tag(model)
                 }
             }
@@ -434,7 +431,7 @@ struct ChatSettingsTab: View {
                 .font(.system(size: ClaudeTheme.size(11)))
                 .foregroundStyle(.secondary)
 
-            Picker("", selection: $appState.permissionMode) {
+            Picker("", selection: appState.selectedModel.hasPrefix(CodexService.prefix) ? $appState.codexPermissionMode : $appState.permissionMode) {
                 ForEach(PermissionMode.allCases, id: \.self) { mode in
                     Text(LocalizedStringKey(mode.displayName)).tag(mode)
                 }
@@ -443,9 +440,11 @@ struct ChatSettingsTab: View {
             .pickerStyle(.menu)
             .fixedSize()
 
-            Text(AppState.permissionModeDescription(appState.permissionMode))
-                .font(.system(size: ClaudeTheme.size(11)))
-                .foregroundStyle(.secondary)
+            if !appState.selectedModel.hasPrefix(CodexService.prefix) {
+                Text(AppState.permissionModeDescription(appState.permissionMode))
+                    .font(.system(size: ClaudeTheme.size(11)))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -463,7 +462,7 @@ struct ChatSettingsTab: View {
 
             Picker("", selection: $appState.selectedEffort) {
                 Text("Auto").tag("auto")
-                ForEach(AppState.availableEfforts, id: \.self) { effort in
+                ForEach(appState.efforts(for: appState.selectedModel).filter { $0 != "ultracode" }, id: \.self) { effort in
                     Text(effortDisplayName(effort)).tag(effort)
                 }
             }

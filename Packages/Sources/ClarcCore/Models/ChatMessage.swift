@@ -84,6 +84,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var isStreaming: Bool
     public var isResponseComplete: Bool
     public let timestamp: Date
+    public var codexTurnID: String?
     public var attachmentPaths: [AttachmentInfo]
     public var duration: TimeInterval?
     public var isError: Bool
@@ -126,7 +127,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, blocks, isStreaming, isResponseComplete, timestamp, attachmentPaths, duration, isError, isCompactBoundary
-        case content, toolCalls
+        case content, toolCalls, codexTurnID
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,6 +137,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         isStreaming = try container.decodeIfPresent(Bool.self, forKey: .isStreaming) ?? false
         isResponseComplete = try container.decodeIfPresent(Bool.self, forKey: .isResponseComplete) ?? false
         timestamp = try container.decode(Date.self, forKey: .timestamp)
+        codexTurnID = try container.decodeIfPresent(String.self, forKey: .codexTurnID)
         attachmentPaths = try container.decodeIfPresent([AttachmentInfo].self, forKey: .attachmentPaths) ?? []
         duration = try container.decodeIfPresent(TimeInterval.self, forKey: .duration)
         isError = try container.decodeIfPresent(Bool.self, forKey: .isError) ?? false
@@ -166,6 +168,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         try container.encode(isStreaming, forKey: .isStreaming)
         try container.encode(isResponseComplete, forKey: .isResponseComplete)
         try container.encode(timestamp, forKey: .timestamp)
+        try container.encodeIfPresent(codexTurnID, forKey: .codexTurnID)
         try container.encode(attachmentPaths, forKey: .attachmentPaths)
         try container.encodeIfPresent(duration, forKey: .duration)
         if isError { try container.encode(isError, forKey: .isError) }

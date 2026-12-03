@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		33993F0F87CF4DB09F2813A8 /* AppStateProjectSwitchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4381E755142272EB2DAA9C96 /* AppStateProjectSwitchTests.swift */; };
+		713FAABCD32C7644BB2B1640 /* CodexServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 713FAABCD32C7644BB2B1641 /* CodexServiceTests.swift */; };
 		1795F18BD9C04386A0D178EB /* ClaudeSettingsPermissionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F56AAAA17634F38927DE2DC /* ClaudeSettingsPermissionsTests.swift */; };
 		92E180F9B311F3C72D5DE6B7 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A9993BB72A5307039A88B729 /* Cocoa.framework */; };
 		DCA8CF4A05C959C4A6EB391F /* ClarcCore in Frameworks */ = {isa = PBXBuildFile; productRef = CCDF9594876099576D4FD46E /* ClarcCore */; };
@@ -29,6 +30,7 @@
 
 /* Begin PBXFileReference section */
 		4381E755142272EB2DAA9C96 /* AppStateProjectSwitchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppStateProjectSwitchTests.swift; sourceTree = "<group>"; };
+		713FAABCD32C7644BB2B1641 /* CodexServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CodexServiceTests.swift; sourceTree = "<group>"; };
 		3F56AAAA17634F38927DE2DC /* ClaudeSettingsPermissionsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClaudeSettingsPermissionsTests.swift; sourceTree = "<group>"; };
 		7321B5E8B81AAB1A2DC0593B /* ClarcTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ClarcTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A9993BB72A5307039A88B729 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
@@ -71,6 +73,7 @@
 			isa = PBXGroup;
 			children = (
 				4381E755142272EB2DAA9C96 /* AppStateProjectSwitchTests.swift */,
+				713FAABCD32C7644BB2B1641 /* CodexServiceTests.swift */,
 				3F56AAAA17634F38927DE2DC /* ClaudeSettingsPermissionsTests.swift */,
 			);
 			path = ClarcTests;
@@ -229,6 +232,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				33993F0F87CF4DB09F2813A8 /* AppStateProjectSwitchTests.swift in Sources */,
+				713FAABCD32C7644BB2B1640 /* CodexServiceTests.swift in Sources */,
 				1795F18BD9C04386A0D178EB /* ClaudeSettingsPermissionsTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

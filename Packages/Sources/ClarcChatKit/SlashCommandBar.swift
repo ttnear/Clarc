@@ -429,14 +429,27 @@ public enum SlashCommandRegistry {
         commands.filter { isEnabled(name: $0.name) }
     }
 
-    static func filtered(by query: String) -> [SlashCommand] {
+    public static let codexTerminalCommands: Set<String> = ["permissions", "review", "skills", "plugins", "mcp", "status", "diff", "compact", "plan", "resume", "fork"]
+
+    static func filtered(by query: String, usesCodex: Bool = false) -> [SlashCommand] {
+        let available: [SlashCommand]
+        if usesCodex {
+            let native: [SlashCommand] = [
+                .init(name: "codex", description: "Open the interactive Codex CLI"),
+                .init(name: "model", description: "Select a model"),
+                .init(name: "effort", description: "Select reasoning effort"),
+                .init(name: "new", description: "Start a new chat")
+            ]
+            let interactive = codexTerminalCommands.sorted().map { SlashCommand(name: $0, description: "Codex /" + $0, isInteractive: true) }
+            available = (native + interactive).filter { isEnabled(name: $0.name) } + enabledCommands.filter { !isDefault(name: $0.name) && !codexTerminalCommands.contains($0.name) && !native.map(\.name).contains($0.name) }
+        } else { available = enabledCommands }
         let q = query.lowercased().trimmingCharacters(in: .whitespaces)
-        if q.isEmpty || q == "/" { return enabledCommands }
+        if q.isEmpty || q == "/" { return available }
         let search = q.hasPrefix("/") ? String(q.dropFirst()) : q
 
         var nameMatches: [SlashCommand] = []
         var descriptionMatches: [SlashCommand] = []
-        for cmd in enabledCommands {
+        for cmd in available {
             if cmd.name.lowercased().contains(search)
                 || cmd.aliases.contains(where: { $0.lowercased().contains(search) }) {
                 nameMatches.append(cmd)
@@ -522,13 +535,14 @@ extension Data {
 // MARK: - Slash Command Popup
 
 struct SlashCommandPopup: View {
+    @Environment(ChatBridge.self) private var bridge
     let query: String
     let onSelect: (SlashCommand) -> Void
     @Binding var selectedIndex: Int
     @State private var detailCommand: SlashCommand?
 
     private var filtered: [SlashCommand] {
-        SlashCommandRegistry.filtered(by: query)
+        SlashCommandRegistry.filtered(by: query, usesCodex: bridge.usesCodex)
     }
 
     func showDetailForSelected() {
@@ -719,6 +733,7 @@ struct CommandDetailSheet: View {
 // MARK: - Command Menu Button
 
 struct CommandMenuButton: View {
+    @Environment(ChatBridge.self) private var chatBridge
     let messages: [ChatMessage]
     @State private var isCopied = false
     @State private var showUsagePopover = false
@@ -762,7 +777,7 @@ struct CommandMenuButton: View {
 
     private func copyConversation() {
         let text = messages.map { msg in
-            let role = msg.role == .user ? "Me" : "Claude"
+            let role = msg.role == .user ? "Me" : (chatBridge.usesCodex ? "Codex" : "Claude")
             return "[\(role)] \(msg.content)"
         }.joined(separator: "\n\n")
 
@@ -782,7 +797,9 @@ struct UsagePopoverView: View {
                 .foregroundStyle(ClaudeTheme.textPrimary)
 
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                usageRow(icon: "dollarsign.circle", label: "Cost", value: formatCost(chatBridge.sessionStats.costUsd))
+                if !chatBridge.usesCodex {
+                    usageRow(icon: "dollarsign.circle", label: "Cost", value: formatCost(chatBridge.sessionStats.costUsd))
+                }
                 usageRow(icon: "arrow.down.circle", label: "Input tokens", value: formatTokens(chatBridge.sessionStats.inputTokens))
                 usageRow(icon: "arrow.up.circle", label: "Output tokens", value: formatTokens(chatBridge.sessionStats.outputTokens))
                 usageRow(icon: "square.stack", label: "Cache creation", value: formatTokens(chatBridge.sessionStats.cacheCreationTokens))

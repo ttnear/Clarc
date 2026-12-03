@@ -127,7 +127,12 @@ struct EmbeddedTerminalView: NSViewRepresentable {
             if !firstLine.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     guard proc?.terminated != true else { return }
-                    tv.send(data: Array((command + "\r").utf8)[...])
+                    // TUI paste detection can consume Return when it arrives in the same burst.
+                    tv.send(data: Array(command.utf8)[...])
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        guard proc?.terminated != true else { return }
+                        tv.send(data: [13])
+                    }
                 }
             } else {
                 self.pollAndSend(tv: tv, command: command, attempt: attempt + 1)

@@ -16,7 +16,11 @@ struct SkillMarketView: View {
 
     var body: some View {
         Group {
-            if isEmbedded {
+            if (windowState.sessionModel ?? appState.selectedModel).hasPrefix(CodexService.prefix) {
+                CodexPluginsView(service: appState.codex, path: { await appState.claude.resolvedShellPath() }, cwd: windowState.selectedProject?.path)
+                    .frame(width: 860, height: 720)
+                    .background(.regularMaterial)
+            } else if isEmbedded {
                 marketplaceContent
             } else {
                 marketplaceContent
@@ -24,7 +28,7 @@ struct SkillMarketView: View {
             }
         }
         .task {
-            if appState.marketplaceCatalog.isEmpty {
+            if !(windowState.sessionModel ?? appState.selectedModel).hasPrefix(CodexService.prefix), appState.marketplaceCatalog.isEmpty {
                 await appState.loadMarketplace()
             }
         }
