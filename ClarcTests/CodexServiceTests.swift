@@ -30,8 +30,13 @@ final class CodexServiceTests: XCTestCase {
         echo '{"id":70,"method":"item/fileChange/requestApproval","params":{"itemId":"file"}}'
         read -r reply
         case "$reply" in *decline*) ;; *) exit 4 ;; esac
+        echo '{"method":"item/agentMessage/delta","params":{"itemId":"browser","delta":"::brow"}}'
+        echo '{"method":"item/agentMessage/delta","params":{"itemId":"browser","delta":"ser-complete{title=\u0022Checked toolbar\u0022}"}}'
+        echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"browser","text":"::browser-complete{title=\u0022Checked toolbar\u0022}"}}}'
         echo '{"method":"item/agentMessage/delta","params":{"itemId":"text","delta":"hello"}}'
         echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"text","text":"hello"}}}'
+        echo '{"method":"item/completed","params":{"item":{"id":"js","type":"mcpToolCall","tool":"js","server":"cua_repl","arguments":{"title":"Read toolbar"},"status":"completed","result":{"content":[{"text":"toolbar result"}]}}}}'
+        echo '{"method":"item/completed","params":{"item":{"id":"failed","type":"mcpToolCall","tool":"js","status":"failed","error":{"message":"fixture failure"}}}}'
         echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
         """#
         try fixture.write(to: binary, atomically: true, encoding: .utf8)
@@ -39,6 +44,7 @@ final class CodexServiceTests: XCTestCase {
         let service = CodexService()
         let id = UUID()
         var approvals: [String] = []
+        var tools: [ToolCall] = []
         let stream = service.send(id: id, path: directory.path, cwd: directory.path, session: "saved-thread",
                                   model: "codex:gpt-test", effort: "high", mode: .acceptEdits,
                                   prompt: "fixture", images: ["/tmp/fixture.png"]) { method, _, reply in
@@ -51,6 +57,7 @@ final class CodexServiceTests: XCTestCase {
         for await event in stream {
             switch event {
             case .codexText(let delta, nil): text += delta
+            case .codexTool(let tool): tools.append(tool)
             case .codexTurn(let id): turnID = id
             case .result(let result): succeeded = !result.isError
             default: break
@@ -58,6 +65,10 @@ final class CodexServiceTests: XCTestCase {
         }
         XCTAssertTrue(succeeded, service.takeError(id) ?? "Missing result")
         XCTAssertEqual(text, "hello")
+        XCTAssertEqual(tools.map(\.isError), [false, true])
+        XCTAssertEqual(tools.first?.input["arguments"]?["title"]?.stringValue, "Read toolbar")
+        XCTAssertNil(tools.first?.input["result"])
+        XCTAssertTrue(tools.first?.result?.contains("toolbar result") == true)
         XCTAssertEqual(turnID, "turn-1")
         XCTAssertEqual(approvals, ["item/fileChange/requestApproval"])
     }

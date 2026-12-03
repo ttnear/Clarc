@@ -70,7 +70,7 @@ struct ToolResultView: View {
                                 .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
                                 .foregroundStyle(ClaudeTheme.textPrimary)
                         } else {
-                            Text(toolCall.name)
+                            Text(toolCall.isCodexJavaScriptCall ? (toolCall.input["arguments"]?["title"]?.stringValue ?? toolCall.name) : toolCall.name)
                                 .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
                                 .foregroundStyle(ClaudeTheme.textPrimary)
                         }
@@ -105,8 +105,10 @@ struct ToolResultView: View {
                         }
                     }
 
-                    inputSummaryView
-                        .lineLimit(isExpanded ? nil : 1)
+                    if !toolCall.isCodexJavaScriptCall {
+                        inputSummaryView
+                            .lineLimit(isExpanded ? nil : 1)
+                    }
                 }
                 .contentShape(Rectangle())
             }

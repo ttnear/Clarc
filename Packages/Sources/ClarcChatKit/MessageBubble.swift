@@ -41,27 +41,9 @@ struct MessageBubble: View {
                     errorBubble
                 } else {
                     // Assistant message: render blocks in order
-                    let hidden = message.isStreaming ? [] : message.blocks.compactMap(\.toolCall).filter { isTransientTool($0) && $0.hasNonEmptyResult }
-                    // Filter to only renderable blocks — exclude hidden transient tool blocks from ForEach
-                    // to prevent zero-height TupleViews from introducing VStack spacing.
-                    // Adjacent text blocks made contiguous by hidden tools are merged into a single bubble
-                    // (so continuous text Claude sent across turns due to tool_use appears as one bubble)
-                    let visibleBlocks = Self.mergeAdjacentTextBlocks(
-                        in: message.blocks.filter { block in
-                            if let text = block.text { return !text.isEmpty }
-                            if let toolCall = block.toolCall {
-                                if message.isStreaming { return true }
-                                if isTransientTool(toolCall) { return false }
-                                // Agent/Edit/Write tools are always shown even without a result
-                                // Agent/Edit/Write/AskUserQuestion are always shown even without a result
-                                if toolCall.isKeepAlways { return true }
-                                // Other non-transient tools: only show when there is a result or error (prevents empty tool bubbles)
-                                return toolCall.result != nil || toolCall.isError
-                            }
-                            if block.isThinking { return true }
-                            return false
-                        }
-                    )
+                    let presentation = presentedBlocks
+                    let hidden = presentation.hidden
+                    let visibleBlocks = presentation.visible
 
                     // Hidden tool summary — shown before text (reflects tool execution → text response order)
                     if !hidden.isEmpty {
@@ -352,10 +334,30 @@ struct MessageBubble: View {
 
     // MARK: - Transient Tool Helpers
 
-    /// Read, Grep, Glob, Bash etc. are collapsed into a summary after streaming completes
-    private func isTransientTool(_ toolCall: ToolCall) -> Bool {
-        let cat = ToolCategory(toolName: toolCall.name)
-        return cat == .readOnly || cat == .execution
+    private var presentedBlocks: (visible: [MessageBlock], hidden: [ToolCall]) {
+        var visible: [MessageBlock] = []
+        var hidden: [ToolCall] = []
+        for block in message.blocks {
+            if let tool = block.toolCall {
+                if tool.isCodexJavaScriptCall && !tool.isError && tool.result != nil {
+                    hidden.append(tool)
+                    continue
+                }
+                if !message.isStreaming {
+                    if ToolCategory(toolName: tool.name).isTransient {
+                        if tool.hasNonEmptyResult { hidden.append(tool) }
+                        continue
+                    }
+                    if !tool.isKeepAlways && tool.result == nil && !tool.isError { continue }
+                }
+            } else if let text = block.text {
+                if text.isEmpty || (chatBridge.usesCodex && CodexResponsePresentation.isBrowserCompletion(text)) { continue }
+            } else if !block.isThinking {
+                continue
+            }
+            visible.append(block)
+        }
+        return (Self.mergeAdjacentTextBlocks(in: visible), hidden)
     }
 
     /// Merges adjacent text blocks made contiguous by hidden transient tools.

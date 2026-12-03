@@ -181,6 +181,7 @@ final class CodexService {
         var usage: UsageInfo?
         var percent: Double?
         var streamed = Set<String>()
+        var possibleDirectives: [String: String] = [:]
         var pendingChanges: [String: [Object]] = [:]
         func finish(_ error: String?) {
             guard !finished else { return }
@@ -221,8 +222,16 @@ final class CodexService {
                 }
             case "item/agentMessage/delta", "item/plan/delta", "item/reasoning/summaryTextDelta":
                 if let delta = params["delta"] as? String, let item = params["itemId"] as? String {
+                    var text = delta
+                    if method == "item/agentMessage/delta", !streamed.contains(item) {
+                        text = (possibleDirectives.removeValue(forKey: item) ?? "") + delta
+                        if CodexResponsePresentation.couldBeBrowserCompletion(text) || CodexResponsePresentation.isBrowserCompletion(text) {
+                            possibleDirectives[item] = text
+                            return
+                        }
+                    }
                     streamed.insert(item)
-                    events.yield(.codexText(delta, reasoningID: method.contains("reasoning") ? item : nil))
+                    events.yield(.codexText(text, reasoningID: method.contains("reasoning") ? item : nil))
                 }
             case "item/started":
                 if let item = params["item"] as? Object, let id = item["id"] as? String,
@@ -234,7 +243,9 @@ final class CodexService {
                 switch type {
                 case "agentMessage", "plan", "reasoning":
                     if !streamed.contains(itemID) {
-                        let text = item["text"] as? String ?? (item["summary"] as? [String])?.joined(separator: "\n") ?? ""
+                        let text = item["text"] as? String ?? possibleDirectives.removeValue(forKey: itemID) ?? (item["summary"] as? [String])?.joined(separator: "\n") ?? ""
+                        possibleDirectives[itemID] = nil
+                        if type == "agentMessage", CodexResponsePresentation.isBrowserCompletion(text) { return }
                         events.yield(.codexText(text, reasoningID: type == "reasoning" ? itemID : nil))
                     }
                 case "fileChange":
@@ -244,6 +255,21 @@ final class CodexService {
                         events.yield(.codexTool(.init(id: itemID + "-file-" + String(index), name: "Edit",
                             input: ["file_path": .string(path)], result: diff, isError: item["status"] as? String == "failed")))
                     }
+                case "mcpToolCall", "dynamicToolCall":
+                    let name = item["tool"] as? String ?? type
+                    let arguments = item["arguments"] ?? NSNull()
+                    let data = try? JSONSerialization.data(withJSONObject: arguments, options: .fragmentsAllowed)
+                    var input: [String: JSONValue] = ["type": .string(type)]
+                    if let data { input["arguments"] = try? JSONDecoder().decode(JSONValue.self, from: data) }
+                    if let server = item["server"] as? String { input["server"] = .string(server) }
+                    let error = item["error"] as? Object
+                    let result = item["result"] as? Object
+                    let failed = error != nil || item["status"] as? String == "failed"
+                        || item["success"] as? Bool == false || result?["isError"] as? Bool == true
+                    let output = error ?? result ?? item["contentItems"] ?? item["status"] ?? ""
+                    let outputData = try? JSONSerialization.data(withJSONObject: output, options: .fragmentsAllowed)
+                    events.yield(.codexTool(.init(id: itemID, name: name, input: input,
+                        result: outputData.map { String(decoding: $0, as: UTF8.self) }, isError: failed)))
                 case "userMessage": break
                 case "contextCompaction":
                     events.yield(.system(.init(subtype: "compact_boundary", sessionId: nil, tools: nil, model: nil, claudeCodeVersion: nil)))

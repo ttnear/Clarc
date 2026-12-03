@@ -107,7 +107,6 @@ struct MainView: View {
                                     .frame(width: 18, height: 18)
                                     .foregroundStyle(ClaudeTheme.textSecondary)
                             }
-                            .buttonStyle(.plain)
                             .help(appState.isLoggedIn ? "Manage GitHub Repos" : "Connect GitHub")
 
                             Button {
@@ -117,7 +116,6 @@ struct MainView: View {
                                     .font(.system(size: ClaudeTheme.size(16)))
                                     .foregroundStyle(ClaudeTheme.textSecondary)
                             }
-                            .buttonStyle(.plain)
                             .help("Add Project")
                             .fileImporter(
                                 isPresented: $showFilePicker,
