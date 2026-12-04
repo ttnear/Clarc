@@ -9,6 +9,7 @@ struct ProjectWindowView: View {
     @State private var sidebarTab: MainView.SidebarTab = .history
     @State private var fileSearchTrigger = false
     @State private var inspectorStarted = false
+    @State private var terminalSessions = InspectorTerminalSessions()
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
@@ -18,7 +19,7 @@ struct ProjectWindowView: View {
                     mainSplit
 
                     if appState.inspectorPosition == .right, inspectorStarted {
-                        InspectorPanel(position: .right)
+                        InspectorPanel(position: .right, sessions: terminalSessions)
                     }
                 }
             } else {
@@ -65,7 +66,10 @@ struct ProjectWindowView: View {
         }
         .id(appState.themeRevision)
         .navigationTitle(windowState.selectedProject?.name ?? "Project")
-        .onChange(of: windowState.showInspector) { _, isShowing in
+        .onChange(of: appState.projects.map(\.id)) { _, ids in
+            terminalSessions.retainProjects(ids)
+        }
+        .onChange(of: windowState.showInspector, initial: true) { _, isShowing in
             if isShowing, !inspectorStarted { inspectorStarted = true }
         }
         .onChange(of: appState.focusMode) { _, newValue in
@@ -128,7 +132,7 @@ struct ProjectWindowView: View {
                 chatCore
                 if inspectorStarted, windowState.showInspector {
                     BottomInspectorDivider(height: $bottomInspectorHeight)
-                    InspectorPanel(position: .bottom)
+                    InspectorPanel(position: .bottom, sessions: terminalSessions)
                         .frame(maxWidth: .infinity, minHeight: CGFloat(bottomInspectorHeight), maxHeight: CGFloat(bottomInspectorHeight))
                 }
             }

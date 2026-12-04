@@ -12,6 +12,8 @@ public struct InteractiveTerminalState: Identifiable, Sendable {
     public var currentDirectory: String?
     public var initialCommand: String?
     public var reportToChat: Bool
+    public var projectID: UUID?
+    public var sessionID: String?
 
     public init(
         title: String,
@@ -21,7 +23,9 @@ public struct InteractiveTerminalState: Identifiable, Sendable {
         environment: [String]? = nil,
         currentDirectory: String? = nil,
         initialCommand: String? = nil,
-        reportToChat: Bool = true
+        reportToChat: Bool = true,
+        projectID: UUID? = nil,
+        sessionID: String? = nil
     ) {
         self.title = title
         self.provider = provider
@@ -30,6 +34,8 @@ public struct InteractiveTerminalState: Identifiable, Sendable {
         self.environment = environment
         self.currentDirectory = currentDirectory
         self.initialCommand = initialCommand
+        self.projectID = projectID
+        self.sessionID = sessionID
         self.reportToChat = reportToChat
     }
 }

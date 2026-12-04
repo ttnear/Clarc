@@ -1208,11 +1208,15 @@ final class AppState {
             return
         }
 
+        let sessionKey = window.currentSessionId ?? window.newSessionKey
         let model = window.sessionModel ?? selectedModel
         var executable = "/bin/zsh"
         let arguments: [String]
         if rawShell {
-            arguments = ["-il"]
+            guard let initialCommand else { return }
+            // Run the shortcut on the popup's PTY, then keep that PTY attached
+            // to an interactive shell in the resulting directory and environment.
+            arguments = ["-ilc", #"eval "$1"; exec /bin/zsh -i"#, "zsh", initialCommand]
         } else if model.hasPrefix(CodexService.prefix) {
             let mode = window.sessionPermissionMode ?? defaultPermissionMode(for: model)
             let policy = CodexService.policy(for: mode)
@@ -1235,40 +1239,52 @@ final class AppState {
                 handleError(AppError.claudeNotInstalled, in: window)
                 return
             }
-            arguments = ["-ilc", binary]
+            arguments = ["-ilc", #"exec "$1""#, "zsh", binary]
         }
 
+        guard window.selectedProject?.id == project.id,
+              (window.currentSessionId ?? window.newSessionKey) == sessionKey,
+              window.interactiveTerminal == nil else { return }
         window.interactiveTerminal = InteractiveTerminalState(
             title: title,
             provider: rawShell ? nil : provider(for: model),
             executable: executable,
             arguments: arguments,
             currentDirectory: project.path,
-            initialCommand: initialCommand,
-            reportToChat: reportToChat
+            initialCommand: rawShell ? nil : initialCommand,
+            reportToChat: reportToChat,
+            projectID: project.id,
+            sessionID: window.currentSessionId
         )
     }
 
-    func dismissInteractiveTerminal(exitCode: Int32, in window: WindowState) {
+    func dismissInteractiveTerminal(exitCode: Int32?, in window: WindowState) {
         guard let terminal = window.interactiveTerminal else { return }
         window.interactiveTerminal = nil
 
         guard terminal.reportToChat else { return }
 
-        let key = window.currentSessionId ?? window.newSessionKey
+        // A notification can navigate this window while a terminal sheet is open.
+        // A draft key is window-scoped, so reuse it only for its original project.
+        if terminal.sessionID == nil,
+           (window.currentSessionId != nil || terminal.projectID != window.selectedProject?.id) { return }
+        let key = terminal.sessionID ?? window.newSessionKey
         updateState(key) { state in
             state.localAddendum.append(ChatMessage(role: .user, content: terminal.title))
-            let result = exitCode == 0 ? "Done" : "exit code: \(exitCode)"
+            let result = exitCode.map { "Terminal exited with code \($0)" } ?? "Terminal closed by user"
             let toolCall = ToolCall(
                 id: UUID().uuidString,
                 name: InteractiveTerminalState.toolName,
                 input: ["command": .string(terminal.title)],
                 result: result,
-                isError: exitCode != 0
+                isError: exitCode.map { $0 != 0 } ?? false
             )
             state.localAddendum.append(ChatMessage(role: .assistant, blocks: [.toolCall(toolCall)]))
         }
-        Task { await saveCurrentSession(in: window) }
+        if let sessionID = terminal.sessionID, let projectID = terminal.projectID {
+            Task { await saveSession(sessionId: sessionID, projectId: projectID,
+                                     messages: stateForSession(sessionID).allMessages) }
+        }
     }
 
     // MARK: - Shared Send Logic

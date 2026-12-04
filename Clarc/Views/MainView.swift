@@ -12,6 +12,7 @@ struct MainView: View {
     @State private var sidebarTab: SidebarTab = .history
     @State private var fileSearchTrigger = false
     @State private var inspectorStarted = false
+    @State private var terminalSessions = InspectorTerminalSessions()
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var projectToDelete: Project? = nil
     @State private var projectToRename: Project? = nil
@@ -37,7 +38,7 @@ struct MainView: View {
                 mainSplit
 
                 if appState.inspectorPosition == .right, inspectorStarted {
-                    InspectorPanel(position: .right)
+                    InspectorPanel(position: .right, sessions: terminalSessions)
                 }
             }
         }
@@ -59,7 +60,10 @@ struct MainView: View {
             .hidden()
         }
         .id(appState.themeRevision)
-        .onChange(of: windowState.showInspector) { _, isShowing in
+        .onChange(of: appState.projects.map(\.id)) { _, ids in
+            terminalSessions.retainProjects(ids)
+        }
+        .onChange(of: windowState.showInspector, initial: true) { _, isShowing in
             if isShowing, !inspectorStarted { inspectorStarted = true }
         }
         .onChange(of: appState.focusMode) { _, newValue in
@@ -223,7 +227,7 @@ struct MainView: View {
                 chatCore
                 if inspectorStarted, windowState.showInspector {
                     BottomInspectorDivider(height: $bottomInspectorHeight)
-                    InspectorPanel(position: .bottom)
+                    InspectorPanel(position: .bottom, sessions: terminalSessions)
                         .frame(maxWidth: .infinity, minHeight: CGFloat(bottomInspectorHeight), maxHeight: CGFloat(bottomInspectorHeight))
                 }
             }
@@ -421,7 +425,7 @@ struct InspectorPanel: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
     var position: InspectorPosition = .right
-    @State private var inspectorProcess = TerminalProcess()
+    let sessions: InspectorTerminalSessions
     @State private var terminalResetID: UUID? = nil
     @State private var memoClearID: UUID? = nil
     @State private var terminalFocusID: UUID? = nil
@@ -437,9 +441,9 @@ struct InspectorPanel: View {
     }
 
     private func resetTerminal() {
-        // Restart the shell in place via resetTrigger instead of recreating the view,
-        // which would reset the split divider positions.
-        inspectorProcess.terminateForRestart()
+        // Replace only this terminal so split divider positions are preserved.
+        guard let project = windowState.selectedProject else { return }
+        sessions.reset(project.id)
         terminalResetID = UUID()
     }
 
@@ -486,7 +490,7 @@ struct InspectorPanel: View {
                 }
             }
         } else {
-            // Single-tab mode: overlay both, toggle with opacity so the terminal process stays alive.
+            // The window owns the terminal while the memo tab is visible.
             VStack(spacing: 0) {
                 HStack(spacing: 4) {
                     InspectorTabControl(
@@ -516,26 +520,31 @@ struct InspectorPanel: View {
 
     @ViewBuilder
     private var terminalView: some View {
-        EmbeddedTerminalView(
-            executable: "/bin/zsh",
-            arguments: ["-il"],
-            currentDirectory: windowState.selectedProject?.path,
-            process: inspectorProcess,
-            focusTrigger: terminalFocusID,
-            resetTrigger: terminalResetID
-        )
-        .padding(8)
-        .overlay(alignment: .bottomTrailing) {
-            Button(action: resetTerminal) {
-                Image(systemName: "arrow.counterclockwise")
-                    .font(.system(size: ClaudeTheme.size(11), weight: .medium))
-                    .frame(width: 26, height: 26)
-                    .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(ClaudeTheme.border, lineWidth: 0.5))
+        if let project = windowState.selectedProject, windowState.showInspector,
+           showBoth || windowState.inspectorTab == .terminal {
+            EmbeddedTerminalView(
+                executable: "/bin/zsh",
+                arguments: ["-il"],
+                currentDirectory: project.path,
+                process: sessions.process(for: project.id),
+                focusOnAttach: !showBoth,
+                focusTrigger: terminalFocusID
+            )
+            .id(project.id)
+            .id(terminalResetID)
+            .padding(8)
+            .overlay(alignment: .bottomTrailing) {
+                Button(action: resetTerminal) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: ClaudeTheme.size(11), weight: .medium))
+                        .frame(width: 26, height: 26)
+                        .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(ClaudeTheme.border, lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+                .help("Reset Terminal")
+                .padding(14)
             }
-            .buttonStyle(.plain)
-            .help("Reset Terminal")
-            .padding(14)
         }
     }
 

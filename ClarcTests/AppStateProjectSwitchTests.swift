@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import ClarcChatKit
 import ClarcCore
 @testable import Clarc
@@ -229,6 +230,118 @@ final class AppStateProjectSwitchTests: XCTestCase {
         }
         XCTAssertNil(closedWindow)
         XCTAssertNil(closedBridge)
+    }
+
+    func testTerminalSendsInitialCommandOnlyOnceAtAnEmptyPrompt() {
+        let terminal = CommandTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
+        var sends = 0
+        terminal.onPrompt = { sends += 1 }
+        terminal.dataReceived(slice: Array("Starting CLI...\r\n❯ existing input".utf8)[...])
+        XCTAssertEqual(sends, 0)
+        terminal.dataReceived(slice: Array("\r\n❯ ".utf8)[...])
+        terminal.dataReceived(slice: Array("\r\n❯ ".utf8)[...])
+        XCTAssertEqual(sends, 1)
+    }
+
+    func testTerminalCloseReportsCancellationAndExitIndependently() async throws {
+        window.selectedProject = Project(name: "Terminal", path: "/tmp")
+        for (code, result, failed): (Int32?, String, Bool) in [
+            (nil, "Terminal closed by user", false),
+            (0, "Terminal exited with code 0", false),
+            (7, "Terminal exited with code 7", true)
+        ] {
+            await appState.runTerminalCommand("true", in: window)
+            appState.dismissInteractiveTerminal(exitCode: code, in: window)
+            let call = try XCTUnwrap(appState.messages(in: window).last?.toolCalls.first)
+            XCTAssertEqual(call.result, result)
+            XCTAssertEqual(call.isError, failed)
+        }
+    }
+
+    func testClosingTerminalAfterProjectSwitchDoesNotWriteToAnotherDraft() async {
+        window.selectedProject = Project(name: "Original", path: "/tmp")
+        await appState.runTerminalCommand("true", in: window)
+        window.selectedProject = Project(name: "Other", path: "/")
+        appState.dismissInteractiveTerminal(exitCode: nil, in: window)
+        XCTAssertTrue(appState.messages(in: window).isEmpty)
+    }
+
+    func testTerminalRemountKeepsShellAndReportsActualExitCode() async throws {
+        let sessions = InspectorTerminalSessions()
+        let project = UUID()
+        let other = UUID()
+        let process = sessions.process(for: project)
+        let otherProcess = sessions.process(for: other)
+        XCTAssertFalse(otherProcess === process)
+        XCTAssertNil(otherProcess.terminalView)
+
+        var result: Int32?
+        let view = EmbeddedTerminalView(executable: "/bin/sh", arguments: ["-i"],
+                                        currentDirectory: "/tmp", onProcessTerminated: { result = $0 },
+                                        process: process, focusOnAttach: false)
+        let host = NSHostingView(rootView: AnyView(view))
+        host.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
+        host.layoutSubtreeIfNeeded()
+        let terminal = try XCTUnwrap(process.terminalView)
+        let pid = terminal.process.shellPid
+        XCTAssertGreaterThan(pid, 0)
+        terminal.send(data: Array("CLARC_TEST_EXIT=7\n".utf8)[...])
+        host.rootView = AnyView(EmptyView())
+        host.layoutSubtreeIfNeeded()
+        host.rootView = AnyView(view)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertTrue(terminal === process.terminalView)
+        XCTAssertEqual(process.terminalView?.process.shellPid, pid)
+        terminal.send(data: Array("exit \"$CLARC_TEST_EXIT\"\n".utf8)[...])
+        for _ in 0..<100 where result == nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(result, 7)
+        sessions.retainProjects([other])
+        XCTAssertTrue(process.terminated)
+        XCTAssertTrue(sessions.process(for: other) === otherProcess)
+        XCTAssertFalse(sessions.process(for: project) === process)
+    }
+
+    func testTerminalShortcutKeepsInteractiveInputAfterCommandFailure() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        window.selectedProject = Project(name: "Shortcut", path: folder.path)
+        let command = "mkdir work && cd work && export ANSWER='two words' && echo once >> ran; false"
+        await appState.runTerminalCommand(command, in: window)
+        let launch = try XCTUnwrap(window.interactiveTerminal)
+        XCTAssertNil(launch.initialCommand)
+        // Give interactive zsh its own PTY, as the terminal popup does.
+        let ready = folder.appendingPathComponent("ready")
+        try "if [[ ! -o login ]]; then touch \"$ZDOTDIR/ready\"; fi".write(
+            to: folder.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+        shell.arguments = ["-q", "/dev/null", launch.executable] + launch.arguments
+        shell.currentDirectoryURL = URL(fileURLWithPath: try XCTUnwrap(launch.currentDirectory))
+        shell.environment = ["ZDOTDIR": folder.path, "PATH": "/usr/bin:/bin", "TERM": "xterm"]
+        let input = Pipe()
+        shell.standardInput = input
+        shell.standardOutput = FileHandle.nullDevice
+        shell.standardError = FileHandle.nullDevice
+        try shell.run()
+        defer {
+            try? input.fileHandleForWriting.close()
+            if shell.isRunning { shell.terminate() }
+        }
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: ready.path) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: ready.path))
+        let followUp = #"printf '%s' "$ANSWER" > result.txt"#
+        try input.fileHandleForWriting.write(contentsOf: Data((followUp + "\nexit\n").utf8))
+        for _ in 0..<100 where shell.isRunning {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(shell.isRunning)
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("work/ran"), encoding: .utf8), "once\n")
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("work/result.txt"), encoding: .utf8), "two words")
     }
 
     func testFileBrowserLoadsOneLevelAndSearchesCollapsedFolders() async throws {

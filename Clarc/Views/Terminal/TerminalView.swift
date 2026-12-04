@@ -13,18 +13,59 @@ final class TerminalProcess {
     func terminate() {
         guard !terminated else { return }
         terminated = true
-        terminalView?.terminate()
+        (terminalView as? CommandTerminalView)?.onPrompt = nil
+        if let terminalView, terminalView.process.running { terminalView.terminate() }
         terminalView = nil
     }
 
-    /// Terminates the running shell but keeps the NSView alive so it can be
-    /// restarted in place (used by the inspector's reset button).
-    func terminateForRestart() {
-        terminalView?.terminate()
+    deinit {
+        if let terminalView, terminalView.process.running { terminalView.terminate() }
+    }
+}
+
+final class InspectorTerminalSessions {
+    private var sessions: [UUID: TerminalProcess] = [:]
+
+    func process(for project: UUID) -> TerminalProcess {
+        if let existing = sessions[project] { return existing }
+        let process = TerminalProcess()
+        sessions[project] = process
+        return process
     }
 
-    deinit {
-        terminalView?.terminate()
+    func reset(_ project: UUID) {
+        sessions.removeValue(forKey: project)?.terminate()
+    }
+
+    func retainProjects(_ ids: [UUID]) {
+        for id in Array(sessions.keys) where !ids.contains(id) { reset(id) }
+    }
+}
+
+/// Observe CLI output only until an empty input prompt appears or the user takes over.
+final class CommandTerminalView: LocalProcessTerminalView {
+    var onPrompt: (() -> Void)?
+
+    override func dataReceived(slice: ArraySlice<UInt8>) {
+        super.dataReceived(slice: slice)
+        guard let onPrompt else { return }
+        let terminal = getTerminal()
+        let cursor = terminal.getCursorLocation()
+        guard let line = terminal.getLine(row: cursor.y)?.translateToString(trimRight: true),
+              ["❯", "›"].contains(line.trimmingCharacters(in: .whitespaces)),
+              cursor.x >= line.count else { return }
+        self.onPrompt = nil
+        onPrompt()
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        onPrompt = nil
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func paste(_ sender: Any) {
+        onPrompt = nil
+        super.paste(sender)
     }
 }
 
@@ -36,14 +77,34 @@ struct EmbeddedTerminalView: NSViewRepresentable {
     let arguments: [String]
     var environment: [String]?
     var currentDirectory: String?
-    var initialCommand: String?
+    var onPrompt: (() -> Void)?
     var onProcessTerminated: ((Int32) -> Void)?
-    var process: TerminalProcess?
+    let process: TerminalProcess
+    var focusOnAttach = true
     var focusTrigger: UUID? = nil
-    var resetTrigger: UUID? = nil
 
-    func makeNSView(context: Context) -> LocalProcessTerminalView {
-        let tv = LocalProcessTerminalView(frame: .zero)
+    func makeNSView(context: Context) -> NSView {
+        let tv = process.terminalView ?? startTerminal(context: context)
+        let host = NSView(frame: tv.bounds)
+        context.coordinator.attach(terminalView: tv)
+        tv.processDelegate = context.coordinator
+        tv.frame = host.bounds
+        tv.autoresizingMask = [.width, .height]
+        host.addSubview(tv)
+        if focusOnAttach { requestFocus(tv, in: host) }
+        return host
+    }
+
+    private func startTerminal(context: Context) -> LocalProcessTerminalView {
+        let frame = NSRect(x: 0, y: 0, width: 640, height: 360)
+        let tv: LocalProcessTerminalView
+        if let onPrompt {
+            let commandView = CommandTerminalView(frame: frame)
+            commandView.onPrompt = onPrompt
+            tv = commandView
+        } else {
+            tv = LocalProcessTerminalView(frame: frame)
+        }
         // Starship and other prompts use private-use glyphs from Nerd Fonts.
         for name in ["MapleMono-NF-KR-Regular", "JetBrainsMonoNFM-Regular", "MesloLGS-NF-Regular"] {
             if let font = NSFont(name: name, size: tv.font.pointSize),
@@ -53,9 +114,6 @@ struct EmbeddedTerminalView: NSViewRepresentable {
             }
         }
 
-        // Apply the active theme and keep following later theme switches.
-        context.coordinator.attach(terminalView: tv)
-
         tv.processDelegate = context.coordinator
         tv.startProcess(
             executable: executable,
@@ -64,42 +122,22 @@ struct EmbeddedTerminalView: NSViewRepresentable {
             currentDirectory: currentDirectory
         )
 
-        process?.terminalView = tv
-
-        if let cmd = initialCommand {
-            pollAndSend(tv: tv, command: cmd)
-        }
-
-        // Auto-focus after being added to the window
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            tv.window?.makeFirstResponder(tv)
-        }
-
+        process.terminalView = tv
         return tv
     }
 
-    func updateNSView(_ nsView: LocalProcessTerminalView, context: Context) {
-        if let reset = resetTrigger, reset != context.coordinator.lastResetTrigger {
-            context.coordinator.lastResetTrigger = reset
-            // Restart the shell on the same NSView to avoid recreating the SwiftUI view
-            // (recreating would reset split divider positions).
-            process?.terminalView = nsView
-            DispatchQueue.main.async {
-                nsView.startProcess(
-                    executable: executable,
-                    args: arguments,
-                    environment: resolvedEnvironment(),
-                    currentDirectory: currentDirectory
-                )
-                nsView.window?.makeFirstResponder(nsView)
-            }
+    private func requestFocus(_ tv: LocalProcessTerminalView, in host: NSView) {
+        DispatchQueue.main.async { [weak host, weak tv] in
+            guard let host, let tv, tv.superview === host else { return }
+            host.window?.makeFirstResponder(tv)
         }
+    }
 
-        if let focus = focusTrigger, focus != context.coordinator.lastFocusTrigger {
+    func updateNSView(_ host: NSView, context: Context) {
+        if let focus = focusTrigger, focus != context.coordinator.lastFocusTrigger,
+           let tv = process.terminalView {
             context.coordinator.lastFocusTrigger = focus
-            DispatchQueue.main.async {
-                nsView.window?.makeFirstResponder(nsView)
-            }
+            requestFocus(tv, in: host)
         }
     }
 
@@ -115,7 +153,7 @@ struct EmbeddedTerminalView: NSViewRepresentable {
         let base = environment ?? Terminal.getEnvironmentVariables(termName: "xterm-256color")
         var env: [String: String] = [:]
         for entry in base {
-            let parts = entry.split(separator: "=", maxSplits: 1)
+            let parts = entry.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
             guard parts.count == 2 else { continue }
             env[String(parts[0])] = String(parts[1])
         }
@@ -126,33 +164,9 @@ struct EmbeddedTerminalView: NSViewRepresentable {
         return env.map { "\($0.key)=\($0.value)" }
     }
 
-    private func pollAndSend(tv: LocalProcessTerminalView, command: String, attempt: Int = 0) {
-        guard attempt < 30 else { return }
-        let proc = process
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            guard proc?.terminated != true else { return }
-            let terminal = tv.getTerminal()
-            let firstLine = terminal.getLine(row: 0)?.translateToString(trimRight: true) ?? ""
-            if !firstLine.isEmpty {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    guard proc?.terminated != true else { return }
-                    // TUI paste detection can consume Return when it arrives in the same burst.
-                    tv.send(data: Array(command.utf8)[...])
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                        guard proc?.terminated != true else { return }
-                        tv.send(data: [13])
-                    }
-                }
-            } else {
-                self.pollAndSend(tv: tv, command: command, attempt: attempt + 1)
-            }
-        }
-    }
-
     final class Coordinator: NSObject, LocalProcessTerminalViewDelegate {
         nonisolated(unsafe) let onTerminated: ((Int32) -> Void)?
         nonisolated(unsafe) var lastFocusTrigger: UUID? = nil
-        nonisolated(unsafe) var lastResetTrigger: UUID? = nil
         private weak var terminalView: LocalProcessTerminalView?
         nonisolated(unsafe) private var themeObserver: NSObjectProtocol?
 
@@ -211,7 +225,10 @@ struct EmbeddedTerminalView: NSViewRepresentable {
         nonisolated func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
 
         nonisolated func processTerminated(source: TerminalView, exitCode: Int32?) {
-            onTerminated?(exitCode ?? -1)
+            // The pinned SwiftTerm fork forwards the raw waitpid status on macOS.
+            guard let status = exitCode else { onTerminated?(-1); return }
+            let signal = status & 0x7f
+            onTerminated?(signal == 0 ? (status >> 8) & 0xff : 128 + signal)
         }
     }
 }
@@ -223,10 +240,10 @@ struct InteractiveTerminalPopup: View {
     @Environment(WindowState.self) private var windowState
     @Environment(\.dismiss) private var environmentDismiss
     let state: InteractiveTerminalState
-    @State private var processExited = false
-    @State private var exitCode: Int32 = 0
+    @State private var exitCode: Int32?
+    @State private var commandSent = false
     @State private var process = TerminalProcess()
-    @State private var eventMonitor: Any?
+    @State private var submission: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -244,7 +261,13 @@ struct InteractiveTerminalPopup: View {
 
                 Spacer()
 
-                if processExited {
+                if let command = state.initialCommand, !commandSent, exitCode == nil {
+                    Button("Send " + command) {
+                        sendInitialCommand()
+                    }
+                }
+
+                if let exitCode {
                     HStack(spacing: 4) {
                         Image(systemName: exitCode == 0 ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                             .font(.system(size: ClaudeTheme.size(11)))
@@ -276,43 +299,46 @@ struct InteractiveTerminalPopup: View {
                 arguments: state.arguments,
                 environment: state.environment,
                 currentDirectory: state.currentDirectory,
-                initialCommand: state.initialCommand,
+                onPrompt: state.initialCommand == nil ? nil : { sendInitialCommand() },
                 onProcessTerminated: { code in
                     Task { @MainActor in
                         exitCode = code
-                        processExited = true
                     }
                 },
                 process: process
             )
             .padding(8)
             .background(ClaudeTheme.codeBackground)
-            .frame(minHeight: 700)
+            .frame(minHeight: 240)
         }
-        .frame(minWidth: 800, idealWidth: 900, minHeight: 760, idealHeight: 860)
+        .frame(minWidth: 520, idealWidth: 900, minHeight: 320, idealHeight: 640)
         .background(ClaudeTheme.surfaceElevated)
-        .onAppear {
-            eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                // keyCode 53 = Escape
-                if event.keyCode == 53 {
-                    dismiss()
-                    return nil
-                }
-                return event
-            }
-        }
+        .interactiveDismissDisabled()
         .onDisappear {
-            if let monitor = eventMonitor {
-                NSEvent.removeMonitor(monitor)
-                eventMonitor = nil
-            }
-            dismiss()
+            submission?.cancel()
+            process.terminate()
+        }
+    }
+
+    private func sendInitialCommand() {
+        guard !commandSent, exitCode == nil, let command = state.initialCommand,
+              let tv = process.terminalView, tv.process.running else { return }
+        (tv as? CommandTerminalView)?.onPrompt = nil
+        commandSent = true
+        tv.window?.makeFirstResponder(tv)
+        tv.send(data: Array(command.utf8)[...])
+        submission = Task { @MainActor in
+            // Send Return separately so a TUI can finish processing the paste.
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, tv.process.running else { return }
+            tv.send(data: [13])
         }
     }
 
     private func dismiss() {
+        submission?.cancel()
         process.terminate()
-        if windowState.interactiveTerminal != nil {
+        if windowState.interactiveTerminal?.id == state.id {
             appState.dismissInteractiveTerminal(exitCode: exitCode, in: windowState)
         } else {
             environmentDismiss()
