@@ -101,7 +101,6 @@ public final class WindowState {
     public var inspectorTab: InspectorTab = .memo
     public var inspectorFile: PreviewFile?
     public var diffFile: PreviewFile?
-    public var showMarketplace = false
     public var showModelPicker = false
     public var showEffortPicker = false
     /// Per-session model override. When set, this model is used instead of the global default.

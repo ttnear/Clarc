@@ -58,25 +58,6 @@ struct MainView: View {
                     .keyboardShortcut("3", modifiers: .command)
                     .hidden()
                 }
-                .overlay {
-                    if windowState.showMarketplace {
-                        ZStack {
-                            Color.black.opacity(0.3)
-                                .ignoresSafeArea()
-                                .onTapGesture {
-                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                                        windowState.showMarketplace = false
-                                    }
-                                }
-                            SkillMarketView()
-                                .focusable(false)
-                                .transition(.asymmetric(
-                                    insertion: .move(edge: .bottom).combined(with: .opacity),
-                                    removal: .opacity
-                                ))
-                        }
-                    }
-                }
                 .id(appState.themeRevision)
                 .onChange(of: windowState.showInspector) { _, isShowing in
                     if isShowing, !inspectorStarted { inspectorStarted = true }

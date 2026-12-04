@@ -18,7 +18,6 @@
 "Images" = "Images";
 "Long text (200+ characters)" = "Long text (200+ characters)";
 "Shortcuts" = "Shortcuts";
-"Browse and manage Claude Code skills" = "Browse and manage Claude Code skills";
 "Default Model" = "Default Model";
 "Used for new sessions. You can override the model per session from the toolbar." = "Used for new sessions. You can override the model per session from the toolbar.";
 "Default Permission Mode" = "Default Permission Mode";
@@ -50,7 +49,6 @@
 "Manage Slash Commands" = "Manage Slash Commands";
 "Manage Shortcuts" = "Manage Shortcuts";
 "Claude Code Terminal" = "Claude Code Terminal";
-"Skill Marketplace" = "Skill Marketplace";
 "Change Theme" = "Change Theme";
 "User Guide" = "User Guide";
 "Claude Code" = "Claude Code";
@@ -60,25 +58,11 @@
 "Select Effort Level" = "Select Effort Level";
 "↑↓ Select  ↵ Confirm  esc Cancel" = "↑↓ Select  ↵ Confirm  esc Cancel";
 
-// MARK: - SkillMarketView
+// Shared controls
 "Refresh" = "Refresh";
 "Close" = "Close";
-"Search skills..." = "Search skills...";
-"All" = "All";
-"Installed" = "Installed";
-"Loading catalog..." = "Loading catalog...";
 "No results found" = "No results found";
-"Installing..." = "Installing...";
-"Failed" = "Failed";
-"Back" = "Back";
-"Author" = "Author";
-"Market" = "Market";
-"Category" = "Category";
-"Homepage" = "Homepage";
-"Install Command" = "Install Command";
 "Remove" = "Remove";
-"Retry" = "Retry";
-"Install" = "Install";
 
 // MARK: - GitHubSheet / GitHubRepoListView
 "GitHub" = "GitHub";
@@ -392,14 +376,6 @@
 "Private repository" = "Private repository";
 "Public repository" = "Public repository";
 "Already added to Clarc" = "Already added to Clarc";
-
-// Skill Marketplace
-"Click the brain icon (🧠) in the toolbar to browse the MCP plugin catalog published on Anthropic's GitHub. Plugins can be filtered by category or searched by name, description, or author." = "Click the brain icon (🧠) in the toolbar to browse the MCP plugin catalog published on Anthropic's GitHub. Plugins can be filtered by category or searched by name, description, or author.";
-"Installing Plugins" = "Installing Plugins";
-"Click a plugin to view its details, then press Install. An interactive terminal popup opens and runs the install command automatically." = "Click a plugin to view its details, then press Install. An interactive terminal popup opens and runs the install command automatically.";
-"Not installed" = "Not installed";
-"Installing…" = "Installing…";
-"The catalog refreshes automatically every 5 minutes." = "The catalog refreshes automatically every 5 minutes.";
 
 // Status Line
 "What is the Status Line?" = "What is the Status Line?";

@@ -18,7 +18,6 @@
 "Images" = "圖片";
 "Long text (200+ characters)" = "長文字（200 字元以上）";
 "Shortcuts" = "快捷按鈕";
-"Browse and manage Claude Code skills" = "瀏覽並管理 Claude Code 技能";
 "Default Model" = "預設模型";
 "Used for new sessions. You can override the model per session from the toolbar." = "用於新會話。你可以在工具列中按會話單獨變更模型。";
 "Default Permission Mode" = "預設權限模式";
@@ -50,7 +49,6 @@
 "Manage Slash Commands" = "管理斜線指令";
 "Manage Shortcuts" = "管理快捷按鈕";
 "Claude Code Terminal" = "Claude Code 終端機";
-"Skill Marketplace" = "技能市集";
 "Change Theme" = "變更主題";
 "User Guide" = "使用指南";
 "Claude Code" = "Claude Code";
@@ -60,25 +58,11 @@
 "Select Effort Level" = "選擇工作量等級";
 "↑↓ Select  ↵ Confirm  esc Cancel" = "↑↓ 選擇  ↵ 確認  esc 取消";
 
-// MARK: - SkillMarketView
+// Shared controls
 "Refresh" = "重新整理";
 "Close" = "關閉";
-"Search skills..." = "搜尋技能...";
-"All" = "全部";
-"Installed" = "已安裝";
-"Loading catalog..." = "正在載入目錄...";
 "No results found" = "找不到結果";
-"Installing..." = "正在安裝...";
-"Failed" = "失敗";
-"Back" = "返回";
-"Author" = "作者";
-"Market" = "市集";
-"Category" = "類別";
-"Homepage" = "首頁";
-"Install Command" = "安裝指令";
 "Remove" = "移除";
-"Retry" = "重試";
-"Install" = "安裝";
 
 // MARK: - GitHubSheet / GitHubRepoListView
 "GitHub" = "GitHub";
@@ -392,14 +376,6 @@
 "Private repository" = "私有儲存庫";
 "Public repository" = "公開儲存庫";
 "Already added to Clarc" = "已新增到 Clarc";
-
-// Skill Marketplace
-"Click the brain icon (🧠) in the toolbar to browse the MCP plugin catalog published on Anthropic's GitHub. Plugins can be filtered by category or searched by name, description, or author." = "點擊工具列中的大腦圖示 (🧠) 可瀏覽發佈在 Anthropic GitHub 上的 MCP 外掛目錄。可按類別篩選外掛，或按名稱、描述或作者搜尋。";
-"Installing Plugins" = "安裝外掛";
-"Click a plugin to view its details, then press Install. An interactive terminal popup opens and runs the install command automatically." = "點擊外掛檢視其詳情，然後按下安裝。互動式終端機視窗會開啟並自動執行安裝指令。";
-"Not installed" = "未安裝";
-"Installing…" = "正在安裝…";
-"The catalog refreshes automatically every 5 minutes." = "目錄每 5 分鐘自動重新整理一次。";
 
 // Status Line
 "What is the Status Line?" = "什麼是狀態列？";

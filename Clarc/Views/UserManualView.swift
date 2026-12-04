@@ -175,7 +175,6 @@ enum ManualTopic: String, CaseIterable, Identifiable {
     case customShortcuts
     case inspectorPanel
     case github
-    case marketplace
     case permissions
     case statusLine
     case settings
@@ -193,7 +192,6 @@ enum ManualTopic: String, CaseIterable, Identifiable {
         case .customShortcuts: "Shortcut Buttons"
         case .inspectorPanel:  "Inspector Panel"
         case .github:          "GitHub Integration"
-        case .marketplace:     "Skill Marketplace"
         case .permissions:     "Permission Requests"
         case .statusLine:      "Status Line"
         case .settings:        "Settings & Themes"
@@ -211,7 +209,6 @@ enum ManualTopic: String, CaseIterable, Identifiable {
         case .customShortcuts: "bolt.fill"
         case .inspectorPanel:  "sidebar.trailing"
         case .github:          "building.columns"
-        case .marketplace:     "brain.head.profile"
         case .permissions:     "checkmark.shield"
         case .statusLine:      "chart.bar.fill"
         case .settings:        "gear"
@@ -550,24 +547,6 @@ enum ManualTopic: String, CaseIterable, Identifiable {
                         KeyValueItem(key: "globe", value: "Public repository", symbolName: "globe", symbolColor: .secondary),
                         KeyValueItem(key: "checkmark", value: "Already added to Clarc", symbolName: "checkmark.circle.fill", symbolColor: .green),
                     ]
-                ),
-            ]
-
-        case .marketplace:
-            [
-                ManualSection(
-                    title: "Skill Marketplace",
-                    body: "Click the brain icon (🧠) in the toolbar to browse the MCP plugin catalog published on Anthropic's GitHub. Plugins can be filtered by category or searched by name, description, or author."
-                ),
-                ManualSection(
-                    title: "Installing Plugins",
-                    body: "Click a plugin to view its details, then press Install. An interactive terminal popup opens and runs the install command automatically.",
-                    items: [
-                        KeyValueItem(key: "clock", value: "Not installed", symbolName: "clock", symbolColor: .secondary),
-                        KeyValueItem(key: "arrow.down", value: "Installing…", symbolName: "arrow.down.circle", symbolColor: .accentColor),
-                        KeyValueItem(key: "checkmark", value: "Installed", symbolName: "checkmark.circle.fill", symbolColor: .green),
-                    ],
-                    note: "The catalog refreshes automatically every 5 minutes."
                 ),
             ]
 

@@ -409,13 +409,6 @@ final class AppState {
 
     var claudeVersion: String?
 
-    // MARK: - Marketplace
-
-    var marketplaceCatalog: [MarketplacePlugin] = []
-    var marketplaceLoading = false
-    var marketplaceInstalledNames: Set<String> = []
-    var marketplacePluginStates: [String: PluginInstallStatus] = [:]
-
     // MARK: - Onboarding
 
     var claudeInstalled = false
@@ -429,7 +422,6 @@ final class AppState {
     let cliStore: CLISessionStore
     let claude: ClaudeService
     let persistence: PersistenceService
-    let marketplace = MarketplaceService()
     let directoryWatcher = DirectoryWatcher()
 
     init() {
@@ -2730,41 +2722,6 @@ final class AppState {
         Task {
             do { try await persistence.saveProjects(projects) }
             catch { logger.error("Failed to save projects: \(error.localizedDescription)") }
-        }
-    }
-
-    // MARK: - Marketplace
-
-    func loadMarketplace(forceRefresh: Bool = false) async {
-        marketplaceLoading = true
-        defer { marketplaceLoading = false }
-
-        async let catalog = marketplace.fetchCatalog(forceRefresh: forceRefresh)
-        async let installed = marketplace.installedPluginNames()
-
-        marketplaceCatalog = await catalog
-        marketplaceInstalledNames = await installed
-    }
-
-    func installMarketplacePlugin(_ plugin: MarketplacePlugin) async {
-        marketplacePluginStates[plugin.id] = .installing
-        do {
-            try await marketplace.installPlugin(plugin)
-            marketplacePluginStates[plugin.id] = .installed
-            marketplaceInstalledNames.insert(plugin.name)
-        } catch {
-            marketplacePluginStates[plugin.id] = .failed(error.localizedDescription)
-            logger.error("Failed to install plugin \(plugin.name): \(error.localizedDescription)")
-        }
-    }
-
-    func uninstallMarketplacePlugin(_ plugin: MarketplacePlugin) async {
-        do {
-            try await marketplace.uninstallPlugin(plugin)
-            marketplaceInstalledNames.remove(plugin.name)
-            marketplacePluginStates[plugin.id] = .notInstalled
-        } catch {
-            logger.error("Failed to uninstall plugin \(plugin.name): \(error.localizedDescription)")
         }
     }
 

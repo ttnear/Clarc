@@ -18,7 +18,6 @@
 "Images" = "画像";
 "Long text (200+ characters)" = "長文テキスト（200 文字以上）";
 "Shortcuts" = "ショートカット";
-"Browse and manage Claude Code skills" = "Claude Code のスキルを閲覧・管理します";
 "Default Model" = "デフォルトモデル";
 "Used for new sessions. You can override the model per session from the toolbar." = "新規セッションのデフォルトです。ツールバーからセッションごとにモデルを変更できます。";
 "Default Permission Mode" = "デフォルト権限モード（Permission Mode）";
@@ -50,7 +49,6 @@
 "Manage Slash Commands" = "スラッシュコマンドの管理";
 "Manage Shortcuts" = "ショートカットの管理";
 "Claude Code Terminal" = "Claude Code ターミナル";
-"Skill Marketplace" = "スキルマーケットプレイス";
 "Change Theme" = "テーマを変更";
 "User Guide" = "ユーザーガイド";
 "Claude Code" = "Claude Code";
@@ -60,25 +58,11 @@
 "Select Effort Level" = "Effort レベルを選択";
 "↑↓ Select  ↵ Confirm  esc Cancel" = "↑↓ 選択  ↵ 確定  esc キャンセル";
 
-// MARK: - SkillMarketView
+// Shared controls
 "Refresh" = "更新";
 "Close" = "閉じる";
-"Search skills..." = "スキルを検索...";
-"All" = "すべて";
-"Installed" = "インストール済み";
-"Loading catalog..." = "カタログを読み込み中...";
 "No results found" = "検索結果がありません";
-"Installing..." = "インストール中...";
-"Failed" = "失敗";
-"Back" = "戻る";
-"Author" = "作者";
-"Market" = "マーケット";
-"Category" = "カテゴリ";
-"Homepage" = "ホームページ";
-"Install Command" = "インストールコマンド";
 "Remove" = "削除";
-"Retry" = "再試行";
-"Install" = "インストール";
 
 // MARK: - GitHubSheet / GitHubRepoListView
 "GitHub" = "GitHub";
@@ -392,14 +376,6 @@
 "Private repository" = "非公開リポジトリ";
 "Public repository" = "公開リポジトリ";
 "Already added to Clarc" = "すでに Clarc に追加済み";
-
-// Skill Marketplace
-"Click the brain icon (🧠) in the toolbar to browse the MCP plugin catalog published on Anthropic's GitHub. Plugins can be filtered by category or searched by name, description, or author." = "ツールバーの 🧠 アイコンをクリックすると、Anthropic の GitHub で公開されている MCP プラグインカタログを閲覧できます。プラグインはカテゴリで絞り込んだり、名前・説明・作者で検索したりできます。";
-"Installing Plugins" = "プラグインのインストール";
-"Click a plugin to view its details, then press Install. An interactive terminal popup opens and runs the install command automatically." = "プラグインをクリックして詳細を確認し、インストールボタンを押してください。インタラクティブなターミナルポップアップが開き、インストールコマンドが自動的に実行されます。";
-"Not installed" = "未インストール";
-"Installing…" = "インストール中…";
-"The catalog refreshes automatically every 5 minutes." = "カタログは 5 分ごとに自動的に更新されます。";
 
 // Status Line
 "What is the Status Line?" = "ステータスラインとは？";

@@ -15,7 +15,7 @@ Clarc is a lightweight native macOS desktop client for Claude Code and OpenAI Co
 
 Sign in with `codex login`, then choose **Codex (Default)** or an account model in the chat toolbar. Clarc remembers the selection for new chats in that project. Selecting a different provider starts a separate conversation and keeps the original in history. The default model for all projects can also be set in Settings.
 
-Codex chats use the installed CLI’s app-server for streaming, tool approvals, image attachments and thread resumption. Type `/codex` to open the interactive CLI in the project, or resume the current Codex thread there. Codex plugins and account limits come from Codex.
+Codex chats use the installed CLI’s app-server for streaming, tool approvals, image attachments and thread resumption. Type `/codex` to open the interactive CLI in the project, or resume the current Codex thread there. Codex reports its account limits.
 
 ## Screenshots
 
@@ -78,7 +78,6 @@ Same engine, no terminal required.
 | **Git Status** | Sidebar Git status summary with changed-file counts, branch display, and local/remote branch switching. |
 | **GitHub Integration** | OAuth device flow, Keychain token storage, SSH key management, repository browsing, and cloning. |
 | **Memo Panel** | Per-project rich-text memo pad with headings, lists, checkboxes, links, and persistent storage. |
-| **Skill Marketplace** | Browse and install official Anthropic plugins, refreshed with a 5-minute cache. |
 | **Themes and Font Controls** | Six accent themes plus independent font size controls for the interface and message area. |
 | **Focus Mode** | Optional focused chat layout that can be enabled from Settings. |
 | **Notifications** | Optional system notifications with response previews while Clarc is in the background. |

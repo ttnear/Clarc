@@ -55,7 +55,6 @@ struct SettingsView: View {
 struct GeneralSettingsTab: View {
     @Environment(AppState.self) private var appState
     @Binding var showUserManual: Bool
-    @State private var showSkillMarket = false
     @State private var showThemePicker = false
 
     var body: some View {
@@ -71,7 +70,6 @@ struct GeneralSettingsTab: View {
                 inspectorLayoutSection
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
-                    skillMarketSection
                     helpSection
                     sourceCodeSection
                 }
@@ -267,41 +265,6 @@ struct GeneralSettingsTab: View {
                 .frame(minWidth: 220)
                 .focusable(false)
             }
-        }
-    }
-
-    // MARK: - Skill Market Section
-
-    private var skillMarketSection: some View {
-        Button {
-            showSkillMarket = true
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "brain.head.profile")
-                    .font(.system(size: ClaudeTheme.size(14)))
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Skill Marketplace")
-                        .font(.system(size: ClaudeTheme.size(13)))
-                        .foregroundStyle(.primary)
-                }
-                Spacer()
-                Image(systemName: "arrow.up.right.square")
-                    .font(.system(size: ClaudeTheme.size(11)))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(Color(NSColor.controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(Color(NSColor.separatorColor), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .sheet(isPresented: $showSkillMarket) {
-            SkillMarketView(isEmbedded: false)
         }
     }
 
