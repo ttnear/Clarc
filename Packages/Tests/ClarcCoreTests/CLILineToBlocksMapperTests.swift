@@ -28,6 +28,27 @@ struct CLILineToBlocksMapperTests {
         #expect(session?.messages.map(\.content) == ["안녕 🌤️"])
     }
 
+    @Test func summaryKeepsLatestTitleWithinPrefixAndReadsTimestampFromTail() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        var lines = [
+            #"{"type":"user","timestamp":"2026-06-02T10:00:00Z","message":{"content":"첫 질문"}}"#,
+            #"{"type":"ai-title","aiTitle":"First title"}"#
+        ]
+        lines += Array(repeating: "{}", count: 397)
+        lines.append(#"{"type":"ai-title","aiTitle":"마지막 제목"}"#)
+        lines.append(#"{"type":"ai-title","aiTitle":"Outside the prefix","timestamp":"2026-06-03T11:00:00Z"}"#)
+        try Data(lines.joined(separator: "\r\n").utf8).write(to: directory.appendingPathComponent("session.jsonl"))
+        let store = CLISessionStore(metaStore: SessionMetaStore(), projectDirectory: directory)
+        let summaries = await store.loadSummaries(cwd: directory.path, projectId: UUID(), metaCache: [:])
+        let summary = try #require(summaries.first)
+        #expect(summary.title == "마지막 제목")
+        #expect(summary.createdAt == ISO8601DateFormatter().date(from: "2026-06-02T10:00:00Z"))
+        #expect(summary.updatedAt == ISO8601DateFormatter().date(from: "2026-06-03T11:00:00Z"))
+    }
+
     private func decodeLines(_ json: String) throws -> [CLISessionLine] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

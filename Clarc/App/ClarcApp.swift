@@ -160,7 +160,7 @@ struct ProjectWindowRoot: View {
             .environment(\.openURL, ClarcLink.action)
             .task { await appState.observePermissions(in: windowState) }
             .task {
-                // AppState is already initialized at this point
+                await appState.initialize()
                 appState.setupChatBridge(chatBridge, for: windowState)
                 await appState.initializeWindow(windowState, selectingProjectId: projectId)
                 // Apply pending notification navigation (new window case)

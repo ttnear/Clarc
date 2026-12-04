@@ -647,23 +647,22 @@ final class AppState {
         }
     }
 
-    /// Once per app launch — start services and load shared data
+    @ObservationIgnored private var initialization: Task<Void, Never>?
+
     func initialize() async {
+        if let initialization {
+            await initialization.value
+            return
+        }
+        let task = Task { await initializeSharedState() }
+        initialization = task
+        await task.value
+    }
+
+    private func initializeSharedState() async {
         ThemeStore.shared.current = selectedTheme
         ThemeStore.shared.fontSizeAdjustment = fontSizeAdjustment
         ThemeStore.shared.messageFontSizeAdjustment = messageFontSizeAdjustment
-
-        let binary = await claude.findClaudeBinary()
-        claudeInstalled = binary != nil
-
-        if let binary {
-            Task { await loadClaudeModels(binary: binary) }
-            do {
-                claudeVersion = try await claude.checkVersion()
-            } catch {
-                logger.warning("Failed to fetch Claude CLI version: \(error.localizedDescription)")
-            }
-        }
 
         projects = await persistence.loadProjects()
         var seenPaths = Set<String>()
@@ -673,25 +672,23 @@ final class AppState {
             try? await persistence.saveProjects(projects)
         }
 
+        async let history = mergedSummariesAcrossProjects()
+        let binary = await claude.findClaudeBinary()
+        claudeInstalled = binary != nil
+
         if let cachedUser = await persistence.loadGitHubUser() {
             gitHubUser = cachedUser
             isLoggedIn = true
             _ = await github.loadToken()
         }
 
-        // Load all session summaries (excluding message bodies). Merges
-        // CLI-backed sessions (~/.claude/projects/...) with the legacy
-        // Clarc-owned JSON store, preferring CLI-backed when both exist for
-        // the same session id.
-        allSessionSummaries = await mergedSummariesAcrossProjects()
-
-        for project in projects {
-            watchProjectDirectory(project)
-        }
-
         let path = await claude.resolvedShellPath()
         let hasCodex = path.split(separator: ":").contains {
             FileManager.default.isExecutableFile(atPath: String($0) + "/codex")
+        }
+        if let binary {
+            Task { await loadClaudeModels(binary: binary) }
+            Task { await checkCLIVersion(for: .claude) }
         }
         codexInstalled = hasCodex
         if hasCodex {
@@ -715,7 +712,10 @@ final class AppState {
             logger.error("Failed to start permission server: \(error.localizedDescription)")
         }
 
-        // Permission request routing is handled per-window in initializeWindow's listener.
+        allSessionSummaries = await history
+        for project in projects {
+            watchProjectDirectory(project)
+        }
 
         // Migrate legacy Clarc JSON sessions to CLI-compatible jsonl so they can
         // be resumed with `claude --resume`. Runs in the background; already-migrated

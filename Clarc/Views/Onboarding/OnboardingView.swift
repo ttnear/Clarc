@@ -4,7 +4,7 @@ import ClarcCore
 
 struct OnboardingView: View {
     @Environment(AppState.self) private var appState
-    @State private var isCheckingCLI = false
+    @State private var isCheckingCLI = true
     @State private var cliInstalled = false
     @State private var cliVersion: String?
     @State private var cliError: String?
@@ -25,7 +25,8 @@ struct OnboardingView: View {
         .frame(width: 560, height: 420)
         .background(ClaudeTheme.background)
         .task {
-            await checkCLI()
+            await appState.initialize()
+            isCheckingCLI = false
         }
     }
 

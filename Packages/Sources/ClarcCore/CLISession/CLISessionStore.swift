@@ -9,6 +9,7 @@ public actor CLISessionStore {
     private let metaStore: SessionMetaStore
     private let logger = Logger(subsystem: "com.claudework", category: "CLISessionStore")
 
+    private static let aiTitleMarker = Data("\"ai-title\"".utf8)
     private static let titleSniffLineLimit = 400
     private static let cwdProbeLineLimit = 5
     private static let cwdIndexTTL: TimeInterval = 60
@@ -20,7 +21,7 @@ public actor CLISessionStore {
     private var cwdIndex: [String: URL] = [:]
     private var cwdIndexBuiltAt: Date?
 
-    /// Per-sid cache of jsonl sniff results, keyed by sid and invalidated by
+    /// Per-file cache of jsonl sniff results, keyed by sid and invalidated by
     /// file mtime. Avoids re-reading the first ~400 lines of every jsonl every
     /// time the FS watcher fires (which happens on every assistant turn since
     /// our own CLI subprocess is what's writing).
@@ -28,7 +29,7 @@ public actor CLISessionStore {
         let mtime: Date
         let result: SniffResult
     }
-    private var sniffCache: [String: SniffCacheEntry] = [:]
+    private var sniffCache: [URL: SniffCacheEntry] = [:]
 
     private lazy var decoder: JSONDecoder = {
         let d = JSONDecoder()
@@ -68,7 +69,7 @@ public actor CLISessionStore {
     /// index entry exists yet.
     public func directory(forCwd cwd: String) async -> URL {
         if let projectDirectory { return projectDirectory }
-        await ensureCwdIndex()
+        ensureCwdIndex()
         if let url = cwdIndex[cwd.standardizedCwd()] { return url }
         return CLIProjectsDirectory.directory(forCwd: cwd)
     }
@@ -87,7 +88,7 @@ public actor CLISessionStore {
             .sorted { (mtime(of: $0) ?? .distantPast) > (mtime(of: $1) ?? .distantPast) }
     }
 
-    private func ensureCwdIndex() async {
+    private func ensureCwdIndex() {
         if let builtAt = cwdIndexBuiltAt,
            Date().timeIntervalSince(builtAt) < Self.cwdIndexTTL {
             return
@@ -107,21 +108,13 @@ public actor CLISessionStore {
             (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
         }
 
-        let pairs: [(cwd: String, url: URL)] = await withTaskGroup(of: (String, URL)?.self) { group in
-            for dir in candidates {
-                group.addTask { [self] in
-                    guard let cwd = await self.sniffCwd(in: dir) else { return nil }
-                    return (cwd.standardizedCwd(), dir)
-                }
+        cwdIndex.removeAll(keepingCapacity: true)
+        for dir in candidates {
+            if let cwd = sniffCwd(in: dir) {
+                let key = cwd.standardizedCwd()
+                if cwdIndex[key] == nil { cwdIndex[key] = dir }
             }
-            var results: [(String, URL)] = []
-            for await pair in group {
-                if let pair { results.append(pair) }
-            }
-            return results
         }
-
-        cwdIndex = Dictionary(pairs.map { ($0.cwd, $0.url) }, uniquingKeysWith: { first, _ in first })
         cwdIndexBuiltAt = Date()
         logger.debug("Built CLI cwd index: \(self.cwdIndex.count, privacy: .public) entries")
     }
@@ -132,7 +125,7 @@ public actor CLISessionStore {
     /// `cwd` field. Only the first ~5 valid lines are inspected — user/
     /// assistant/system lines all carry cwd, but the very first line is often
     /// a `file-history-snapshot` that doesn't.
-    private func sniffCwd(in directory: URL) async -> String? {
+    private func sniffCwd(in directory: URL) -> String? {
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.contentModificationDateKey],
@@ -143,20 +136,12 @@ public actor CLISessionStore {
             .sorted { (mtime(of: $0) ?? .distantPast) > (mtime(of: $1) ?? .distantPast) }
 
         for url in sorted {
-            var seen = 0
-            do {
-                for try await rawLine in url.lines {
-                    if seen >= Self.cwdProbeLineLimit { break }
-                    seen += 1
-                    guard !rawLine.isEmpty,
-                          let data = rawLine.data(using: .utf8),
-                          let probe = try? decoder.decode(CwdProbe.self, from: data),
-                          let cwd = probe.cwd, !cwd.isEmpty else { continue }
-                    return cwd
-                }
-            } catch {
-                continue
+            var cwd: String?
+            readPrefix(of: url, lines: Self.cwdProbeLineLimit) { data in
+                cwd = (try? decoder.decode(CwdProbe.self, from: data))?.cwd
+                return cwd?.isEmpty != false
             }
+            if let cwd, !cwd.isEmpty { return cwd }
         }
         return nil
     }
@@ -182,20 +167,21 @@ public actor CLISessionStore {
 
         var summaries: [ChatSession.Summary] = []
         summaries.reserveCapacity(files.count)
-        let liveSids = Set(files.map { $0.deletingPathExtension().lastPathComponent })
-        sniffCache = sniffCache.filter { liveSids.contains($0.key) }
+        let directory = files[0].deletingLastPathComponent()
+        let liveFiles = Set(files)
+        sniffCache = sniffCache.filter { $0.key.deletingLastPathComponent() != directory || liveFiles.contains($0.key) }
 
         for url in files {
             let sid = url.deletingPathExtension().lastPathComponent
             let meta = metaByID[sid] ?? SessionMetaStore.Meta()
             let mtimeDate = mtime(of: url) ?? Date()
             var snippet: SniffResult
-            if let cached = sniffCache[sid], cached.mtime == mtimeDate {
+            if let cached = sniffCache[url], cached.mtime == mtimeDate {
                 snippet = cached.result
             } else {
-                snippet = await sniffSummary(url: url)
+                snippet = sniffSummary(url: url)
                 snippet.lastTimestamp = lastTimestamp(in: url)
-                sniffCache[sid] = SniffCacheEntry(mtime: mtimeDate, result: snippet)
+                sniffCache[url] = SniffCacheEntry(mtime: mtimeDate, result: snippet)
             }
             let title: String = {
                 if let t = meta.title, !t.isEmpty { return t }
@@ -244,43 +230,46 @@ public actor CLISessionStore {
         let timestamp: Date?
     }
 
-    private func sniffSummary(url: URL) async -> SniffResult {
+    /// Read complete JSONL records, stopping at the prefix limit even for large sessions.
+    private func readPrefix(of url: URL, lines: Int, visit: (Data) -> Bool) {
+        guard let file = fopen(url.path, "r") else { return }
+        var buffer: UnsafeMutablePointer<CChar>?
+        var capacity = 0
+        defer {
+            free(buffer)
+            fclose(file)
+        }
+        for _ in 0..<lines {
+            let count = getline(&buffer, &capacity, file)
+            guard count > 0, let buffer else { break }
+            if !visit(Data(bytes: buffer, count: count)) { break }
+        }
+    }
+
+    private func sniffSummary(url: URL) -> SniffResult {
         var result = SniffResult()
-        var seen = 0
-        do {
-            for try await rawLine in url.lines {
-                if seen >= Self.titleSniffLineLimit { break }
-                seen += 1
-                guard !rawLine.isEmpty, let data = rawLine.data(using: .utf8) else { continue }
-
-                // ai-title sniff: cheap substring guard avoids paying the JSON
-                // decode cost on every line. Multiple ai-title lines may appear
-                // as the CLI rewrites the title — keep the most recent.
-                if rawLine.contains("\"type\":\"ai-title\""),
-                   let title = try? decoder.decode(AITitleLine.self, from: data).aiTitle,
-                   !title.isEmpty {
-                    result.latestAITitle = title
-                    continue
-                }
-
-                guard let decoded = try? decoder.decode(CLISessionLine.self, from: data) else { continue }
-
+        readPrefix(of: url, lines: Self.titleSniffLineLimit) { data in
+            // Later records can still rename the chat, but their message bodies
+            // cannot change the first timestamp or first user prompt.
+            if data.range(of: Self.aiTitleMarker) != nil,
+               let header = try? decoder.decode(AITitleLine.self, from: data),
+               header.type == "ai-title", let title = header.aiTitle, !title.isEmpty {
+                result.latestAITitle = title
+            } else if result.firstTimestamp == nil || result.firstUserText == nil,
+                      let decoded = try? decoder.decode(CLISessionLine.self, from: data) {
                 switch decoded {
                 case .user(let user):
                     if result.firstTimestamp == nil { result.firstTimestamp = user.timestamp }
-                    if user.isMeta || user.isSidechain { continue }
-                    if result.firstUserText == nil,
-                       let text = firstHumanText(from: user.message.content) {
-                        result.firstUserText = text
+                    if result.firstUserText == nil, !user.isMeta, !user.isSidechain {
+                        result.firstUserText = firstHumanText(from: user.message.content)
                     }
                 case .assistant(let assistant):
                     if result.firstTimestamp == nil { result.firstTimestamp = assistant.timestamp }
                 case .skip:
-                    continue
+                    break
                 }
             }
-        } catch {
-            logger.debug("sniffSummary error for \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return true
         }
         return result
     }
@@ -322,16 +311,14 @@ public actor CLISessionStore {
         } catch {
             return nil
         }
-        guard let data = try? handle.readToEnd(),
-              var text = String(data: data, encoding: .utf8) else { return nil }
-        if startOffset > 0, let nl = text.firstIndex(of: "\n") {
-            text = String(text[text.index(after: nl)...])
+        guard var data = try? handle.readToEnd() else { return nil }
+        if startOffset > 0 {
+            guard let newline = data.firstIndex(of: 0x0A) else { return nil }
+            data = data.suffix(from: data.index(after: newline))
         }
         var maxDate: Date?
-        for sub in text.split(separator: "\n", omittingEmptySubsequences: true) {
-            guard sub.contains("\"timestamp\":\"") else { continue }
-            let lineData = Data(sub.utf8)
-            guard let ts = (try? decoder.decode(AITitleLine.self, from: lineData))?.timestamp
+        for line in data.split(separator: 0x0A) {
+            guard let ts = (try? decoder.decode(AITitleLine.self, from: line))?.timestamp
             else { continue }
             maxDate = maxDate.map { max($0, ts) } ?? ts
         }
