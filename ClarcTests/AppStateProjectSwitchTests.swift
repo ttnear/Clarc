@@ -241,6 +241,32 @@ final class AppStateProjectSwitchTests: XCTestCase {
         XCTAssertEqual(window.inputText, "First project draft")
     }
 
+    func testHistoryOpensBackupOnlyConversationAndPrefersCanonicalCopy() async throws {
+        let store = appState.persistence
+        let project = UUID()
+        let id = UUID().uuidString
+        let original = ChatSession(id: id, projectId: project, messages: [.init(role: .user, content: "Saved")], origin: .codex)
+        try await store.saveSession(original)
+        let url = store.legacySessionURL(projectId: project, sessionId: id)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let backup = url.deletingPathExtension().appendingPathExtension("corrupted-1.corrupted-2.json")
+        try FileManager.default.moveItem(at: url, to: backup)
+        let summaries = await store.loadLegacySessions(for: project)
+        XCTAssertEqual(summaries.map(\.id), [id])
+        let reopened = await store.loadFullSession(summary: try XCTUnwrap(summaries.first), cwd: "/tmp")
+        XCTAssertEqual(reopened?.messages.map(\.content), ["Saved"])
+
+        var newer = original
+        newer.messages.append(.init(role: .assistant, content: "New"))
+        try await store.saveSession(newer)
+        let canonical = await store.loadLegacySessions(for: project)
+        XCTAssertEqual(canonical.count, 1)
+        XCTAssertEqual(store.loadLegacySessionSync(projectId: project, sessionId: id)?.messages.count, 2)
+        try await store.deleteSession(projectId: project, sessionId: id, origin: .codex, cwd: nil)
+        let remaining = await store.loadLegacySessions(for: project)
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
     func testGlobalHistoryOnlyReadsRegisteredProjects() async throws {
         let active = UUID()
         let removed = UUID()
