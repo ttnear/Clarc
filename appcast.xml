@@ -669,5 +669,24 @@
         type="application/octet-stream"
         sparkle:edSignature="uFKh5CfK2fzI4cxPAFka5BtboPsNOB0tgN3iWac84FdzaWwdkFku4fBBQlXnBQWm+nSP4F9vdYa9bC1sNKD7AA==" />
     </item>
+    <item>
+      <title>Clarc v2.1.0</title>
+      <sparkle:version>43</sparkle:version>
+      <sparkle:shortVersionString>2.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <pubDate>Fri, 04 Dec 2026 07:28:39 +0000</pubDate>
+      <description><![CDATA[
+<h3>Faster startup</h3>
+<ul>
+  <li>Start typing sooner when reopening Clarc with multiple projects and long chat histories. Clarc reads less of each conversation to restore the history list.</li>
+  <li>Restored windows share one startup check, and the chat window can open while Clarc looks up the Claude CLI version.</li>
+</ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/ttnear/Clarc/releases/download/v2.1.0/Clarc-2.1.0.zip"
+        length="7065334"
+        type="application/octet-stream"
+        sparkle:edSignature="8gz30THCh+NKwW5o4xN+J+d3Rar6ZVEBvoF2g+B1ApH72wnJbuciIppnb+iL1AaJYg1vJHqS517K1NFDTfSWDw==" />
+    </item>
   </channel>
 </rss>
