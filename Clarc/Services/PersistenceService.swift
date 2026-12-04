@@ -94,15 +94,28 @@ actor PersistenceService {
             return []
         }
 
+        var seen = Set<String>()
         return files
             .filter { $0.pathExtension == "json" }
-            .compactMap { url -> ChatSession.Summary? in
-                guard var summary = decode(ChatSession.Summary.self, from: url) else { return nil }
-                // Files saved before this change may decode as `.legacyClarc`
-                // already (default), but be defensive.
-                if summary.origin == .cliBacked {
-                    summary.origin = .legacyClarc
+            .sorted { lhs, rhs in
+                // Canonical files take precedence over backups for the same session.
+                if lhs.lastPathComponent.contains(".corrupted-") != rhs.lastPathComponent.contains(".corrupted-") {
+                    return !lhs.lastPathComponent.contains(".corrupted-")
                 }
+                return lhs.lastPathComponent > rhs.lastPathComponent
+            }
+            .compactMap { url -> ChatSession.Summary? in
+                guard var summary = decode(ChatSession.Summary.self, from: url),
+                      summary.projectId == projectId,
+                      !seen.contains(summary.id) else { return nil }
+                let canonical = legacySessionURL(projectId: projectId, sessionId: summary.id)
+                if url.lastPathComponent != canonical.lastPathComponent {
+                    guard Self.isBackup(url, of: canonical),
+                          !fm.fileExists(atPath: canonical.path),
+                          let session = readSession(at: url), session.id == summary.id else { return nil }
+                }
+                seen.insert(summary.id)
+                if summary.origin == .cliBacked { summary.origin = .legacyClarc }
                 return summary
             }
             .sorted { $0.updatedAt > $1.updatedAt }
@@ -141,6 +154,7 @@ actor PersistenceService {
             .appendingPathComponent(projectId.uuidString)
             .appendingPathComponent("\(sessionId).json")
         let fm = FileManager.default
+        for backup in backupFiles(for: url) { try fm.removeItem(at: backup) }
         guard fm.fileExists(atPath: url.path) else { return }
         try fm.removeItem(at: url)
         logger.debug("Deleted legacy session \(sessionId, privacy: .public)")
@@ -173,6 +187,31 @@ actor PersistenceService {
 
     nonisolated func loadLegacySessionSync(projectId: UUID, sessionId: String) -> ChatSession? {
         let url = legacySessionURL(projectId: projectId, sessionId: sessionId)
+        if FileManager.default.fileExists(atPath: url.path) {
+            return readSession(at: url)
+        }
+        for backup in backupFiles(for: url) {
+            if let session = readSession(at: backup), session.id == sessionId, session.projectId == projectId {
+                return session
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func isBackup(_ candidate: URL, of canonical: URL) -> Bool {
+        candidate.pathExtension == "json" && candidate.lastPathComponent.hasPrefix(
+            canonical.deletingPathExtension().lastPathComponent + ".corrupted-"
+        )
+    }
+
+    private nonisolated func backupFiles(for url: URL) -> [URL] {
+        let files = try? FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(),
+                                                                includingPropertiesForKeys: nil)
+        return (files ?? []).filter { Self.isBackup($0, of: url) }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    private nonisolated func readSession(at url: URL) -> ChatSession? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -229,11 +268,6 @@ actor PersistenceService {
             logger.error(
                 "Failed to decode \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)"
             )
-            // Move corrupted file to a backup to preserve data
-            let backupURL = url.deletingPathExtension()
-                .appendingPathExtension("corrupted-\(Int(Date().timeIntervalSince1970)).json")
-            try? fm.moveItem(at: url, to: backupURL)
-            logger.warning("Moved corrupted file to \(backupURL.lastPathComponent, privacy: .public)")
             return nil
         }
     }
