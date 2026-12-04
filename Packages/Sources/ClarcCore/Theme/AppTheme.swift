@@ -321,7 +321,7 @@ public enum AppTheme: String, CaseIterable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .monochrome: "Monochrome (Default)"
+        case .monochrome: "Graphite (Default)"
         case .claude:   "Terracotta"
         case .ocean:    "Ocean (Blue)"
         case .forest:   "Forest (Green)"

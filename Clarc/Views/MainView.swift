@@ -265,8 +265,6 @@ struct MainView: View {
         }
         .sheet(item: Bindable(windowState).inspectorFile) { file in
             FileInspectorView(filePath: file.path, fileName: file.name)
-                .frame(minWidth: 580, idealWidth: 960, maxWidth: 1920,
-                       minHeight: 360, idealHeight: 640, maxHeight: 1200)
         }
         .sheet(item: Bindable(windowState).diffFile) { file in
             FileDiffView(filePath: file.path, fileName: file.name, editHunks: file.editHunks)

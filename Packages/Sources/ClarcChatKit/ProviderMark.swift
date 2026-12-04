@@ -1,9 +1,22 @@
+import AppKit
 import SwiftUI
 import ClarcCore
 
 extension ChatProvider {
-    public var image: Image {
-        Image(self == .openAI ? "OpenAIMark" : "ClaudeMark", bundle: .module)
+    @MainActor public var image: Image {
+        Image(nsImage: self == .openAI ? Self.openAIMark : Self.claudeMark)
+            .renderingMode(.template)
+    }
+
+    @MainActor private static let openAIMark = loadMark("OpenAIMark")
+    @MainActor private static let claudeMark = loadMark("ClaudeMark")
+
+    @MainActor private static func loadMark(_ name: String) -> NSImage {
+        guard let url = Bundle.module.url(forResource: name, withExtension: "svg"),
+              let image = NSImage(contentsOf: url) else {
+            return NSImage(systemSymbolName: "bubble.left", accessibilityDescription: nil) ?? NSImage()
+        }
+        return image
     }
 }
 
