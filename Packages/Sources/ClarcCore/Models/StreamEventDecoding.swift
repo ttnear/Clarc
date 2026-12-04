@@ -109,7 +109,7 @@ extension ContentBlock: Decodable {
             self = .thinking(thinking)
         default:
             let text = try container.decodeIfPresent(String.self, forKey: .text)
-                ?? "[Unknown content block: \(type)]"
+                ?? ""
             self = .text(text)
         }
     }
@@ -128,37 +128,23 @@ extension UserMessage: Decodable {
         case isError = "is_error"
     }
 
-    private struct ContentBlockItem: Decodable {
-        let type: String?
-        let text: String?
-        let content: String?
-        let toolUseId: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case type, text, content
-            case toolUseId = "tool_use_id"
-        }
-    }
-
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let messageContainer = try container.nestedContainer(
-            keyedBy: MessageCodingKeys.self,
-            forKey: .message
-        )
-        self.isError = try messageContainer.decodeIfPresent(Bool.self, forKey: .isError) ?? false
-
-        var blockToolUseId: String?
-        if let stringContent = try? messageContainer.decode(String.self, forKey: .content) {
-            self.content = stringContent
-        } else if let blocks = try? messageContainer.decode([ContentBlockItem].self, forKey: .content) {
-            let texts = blocks.compactMap { $0.type == "tool_result" ? $0.content : ($0.text ?? $0.content) }
-            self.content = texts.joined(separator: "\n")
-            blockToolUseId = blocks.first(where: { $0.toolUseId != nil })?.toolUseId
-        } else {
-            self.content = ""
+        let root = try decoder.container(keyedBy: CodingKeys.self)
+        let message = try root.nestedContainer(keyedBy: MessageCodingKeys.self, forKey: .message)
+        let id = try message.decodeIfPresent(String.self, forKey: .toolUseId)
+        let failed = try message.decodeIfPresent(Bool.self, forKey: .isError) ?? false
+        switch try message.decodeIfPresent(UserContent.self, forKey: .content) {
+        case .parts(let parts):
+            toolResults = parts.compactMap { part in
+                guard case .toolResult(let blockID, let content, let isError) = part else { return nil }
+                guard let key = blockID.isEmpty ? id : blockID else { return nil }
+                return (key, content, failed || isError)
+            }
+        case .string(let text):
+            toolResults = id.map { [($0, text, failed)] } ?? []
+        case nil:
+            toolResults = []
         }
-        self.toolUseId = try messageContainer.decodeIfPresent(String.self, forKey: .toolUseId) ?? blockToolUseId
     }
 }
 
@@ -204,6 +190,7 @@ extension ResultEvent: Decodable {
         case totalCostUsd = "total_cost_usd"
         case sessionId = "session_id"
         case isError = "is_error"
+        case errors, result
         case totalTurns = "total_turns"
         case usage
         case contextWindow = "context_window"
@@ -215,6 +202,13 @@ extension ResultEvent: Decodable {
         self.totalCostUsd = try container.decodeIfPresent(Double.self, forKey: .totalCostUsd)
         self.sessionId = try container.decode(String.self, forKey: .sessionId)
         self.isError = try container.decodeIfPresent(Bool.self, forKey: .isError) ?? false
+        if isError {
+            let errors = (try? container.decode([String].self, forKey: .errors)) ?? []
+            let detail = (try? container.decode(String.self, forKey: .result)) ?? ""
+            self.errorMessage = (errors + [detail]).first { !$0.allSatisfy(\.isWhitespace) }
+        } else {
+            self.errorMessage = nil
+        }
         self.totalTurns = try container.decodeIfPresent(Int.self, forKey: .totalTurns)
         self.usage = try container.decodeIfPresent(UsageInfo.self, forKey: .usage)
         self.contextWindow = try container.decodeIfPresent(ContextWindowInfo.self, forKey: .contextWindow)

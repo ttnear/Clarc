@@ -1,4 +1,5 @@
 import SwiftUI
+import ClarcChatKit
 import AppKit
 import ClarcCore
 
@@ -7,6 +8,9 @@ struct HistoryListView: View {
     @Environment(WindowState.self) private var windowState
     @State private var renamingSession: ChatSession?
     @State private var renameText = ""
+    @State private var isSearchVisible = false
+    @FocusState private var isSearchFocused: Bool
+    @State private var searchText = ""
     /// Selected session ids. A single selection opens that session; multiple
     /// selections (cmd/shift-click) drive batch context-menu actions.
     @State private var selection = Set<String>()
@@ -25,10 +29,35 @@ struct HistoryListView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
 
-            if sessions.isEmpty {
+            if isSearchVisible {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(ClaudeTheme.textTertiary)
+                    TextField("Search history", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .focused($isSearchFocused)
+                        .onAppear { isSearchFocused = true }
+                        .onExitCommand(perform: closeSearch)
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(ClaudeTheme.inputBackground, in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            }
+
+            let visibleSessions = sessions
+            if visibleSessions.isEmpty {
                 emptyState
             } else {
-                sessionList
+                sessionList(visibleSessions)
             }
         }
         .alert("Delete All", isPresented: $showDeleteAllAlert) {
@@ -66,14 +95,33 @@ struct HistoryListView: View {
 
     // MARK: - Header
 
+    private func closeSearch() {
+        searchText = ""
+        isSearchVisible = false
+    }
+
     private var headerRow: some View {
         HStack {
             Text("History")
                 .font(.system(size: ClaudeTheme.size(12), weight: .semibold))
                 .foregroundStyle(ClaudeTheme.textTertiary)
-                .textCase(.uppercase)
 
             Spacer()
+
+            Button {
+                if isSearchVisible {
+                    closeSearch()
+                } else {
+                    isSearchVisible = true
+                }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: ClaudeTheme.size(12)))
+                    .foregroundStyle(isSearchVisible ? ClaudeTheme.accent : ClaudeTheme.textTertiary)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Search history")
+            .help("Search history")
 
             Button {
                 hideCompleted.toggle()
@@ -107,12 +155,13 @@ struct HistoryListView: View {
             }
             .buttonStyle(.borderless)
             .help("Delete All")
+            .disabled(!searchTerms.isEmpty)
         }
     }
 
     // MARK: - Session List
 
-    private var sessionList: some View {
+    private func sessionList(_ sessions: [DisplaySession]) -> some View {
         // Fully custom selection: no `List(selection:)` binding, so macOS never
         // paints its system-accent highlight. We track selection ourselves and
         // draw the selected row with the theme color via `.listRowBackground`.
@@ -121,12 +170,14 @@ struct HistoryListView: View {
                 sessionRow(session)
                     .listRowBackground(rowBackground(for: session))
                     .contentShape(Rectangle())
-                    .onTapGesture { handleTap(session) }
-                    .contextMenu { sessionContextMenu(for: contextTargets(for: session)) }
+                    .onTapGesture { handleTap(session, in: sessions) }
+                    .contextMenu { sessionContextMenu(for: selection.contains(session.id) && selection.count > 1
+                        ? sessions.filter { selection.contains($0.id) } : [session]) }
             }
         }
         .listStyle(.sidebar)
-        .onChange(of: appState.currentSession(in: windowState)?.id, initial: true) { _, id in
+        .scrollContentBackground(.hidden)
+        .onChange(of: windowState.currentSessionId, initial: true) { _, id in
             syncSelectionToCurrent(id)
         }
     }
@@ -142,7 +193,7 @@ struct HistoryListView: View {
     }
 
     /// Resolve a click into single open / cmd-toggle / shift-range selection.
-    private func handleTap(_ session: DisplaySession) {
+    private func handleTap(_ session: DisplaySession, in sessions: [DisplaySession]) {
         let flags = NSEvent.modifierFlags
         if flags.contains(.command) {
             if selection.contains(session.id) {
@@ -161,12 +212,6 @@ struct HistoryListView: View {
             selectionAnchor = session.id
             appState.selectSession(id: session.id, in: windowState)
         }
-    }
-
-    /// Right-click targets: the whole selection if the clicked row is part of
-    /// it, otherwise just the clicked row.
-    private func contextTargets(for session: DisplaySession) -> Set<String> {
-        selection.contains(session.id) ? selection : [session.id]
     }
 
     /// Mirror the open session into `selection` unless the user is mid
@@ -198,6 +243,7 @@ struct HistoryListView: View {
                     .lineLimit(1)
 
                 HStack(spacing: 4) {
+                    HistoryProviderMarks(providers: session.providers, size: ClaudeTheme.size(12))
                     if showAllProjects && !windowState.isProjectWindow, let projectName = session.projectName {
                         Text(projectName)
                             .font(.system(size: ClaudeTheme.size(10), weight: .medium))
@@ -225,20 +271,25 @@ struct HistoryListView: View {
                     .foregroundStyle(ClaudeTheme.textTertiary)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
     }
 
     // MARK: - Context Menu
 
-    /// Context menu for the right-clicked selection. `ids` is the effective
+    /// Context menu for the right-clicked selection. The targets are the effective
     /// target set macOS hands us: the full selection when right-clicking a
     /// selected row, or just the clicked row otherwise. Rename is hidden for
     /// multi-selections; pin/complete/delete apply to every targeted session.
     @ViewBuilder
-    private func sessionContextMenu(for ids: Set<String>) -> some View {
-        let targets = sessions.filter { ids.contains($0.id) }
+    private func sessionContextMenu(for targets: [DisplaySession]) -> some View {
         if !targets.isEmpty {
             if targets.count == 1, let only = targets.first {
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(only.id, forType: .string)
+                } label: {
+                    Label("Copy Session ID", systemImage: "doc.on.doc")
+                }
                 Button {
                     renameText = only.title
                     renamingSession = chatSession(for: only.id)
@@ -312,7 +363,7 @@ struct HistoryListView: View {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: ClaudeTheme.size(20)))
                 .foregroundStyle(ClaudeTheme.textTertiary)
-            Text("No chat history")
+            Text(searchTerms.isEmpty ? "No chat history" : "No matching sessions")
                 .font(.system(size: ClaudeTheme.size(13)))
                 .foregroundStyle(ClaudeTheme.textSecondary)
             Spacer()
@@ -329,15 +380,30 @@ struct HistoryListView: View {
         let updatedAt: Date
         let isPinned: Bool
         let isCompleted: Bool
+        let providers: [ChatProvider]
         let projectName: String?
+    }
+
+    private var searchTerms: [String] {
+        searchText.split(whereSeparator: { $0.isWhitespace }).map(String.init)
     }
 
     private var sessions: [DisplaySession] {
         let base = (windowState.isProjectWindow || !showAllProjects)
             ? currentProjectSessions
             : allProjectSessions
-        guard hideCompleted else { return base }
-        return base.filter { !$0.isCompleted || pendingHideIds.contains($0.id) }
+        let terms = searchTerms
+        return base.filter { session in
+            guard !hideCompleted || !session.isCompleted || pendingHideIds.contains(session.id) else {
+                return false
+            }
+            guard !terms.isEmpty else { return true }
+            let engine = session.providers.map { $0 == .openAI ? "OpenAI Codex GPT" : "Claude" }.joined(separator: " ")
+            let fields = [session.title, session.projectName ?? "", engine, session.id]
+            return terms.allSatisfy { term in
+                fields.contains { $0.localizedStandardContains(term) }
+            }
+        }
     }
 
     /// Toggle completion. When hiding completed sessions, the just-completed row
@@ -376,7 +442,8 @@ struct HistoryListView: View {
                     updatedAt: summary.updatedAt,
                     isPinned: summary.isPinned,
                     isCompleted: summary.isCompleted,
-                    projectName: nil
+                    providers: summary.displayedProviders,
+                    projectName: windowState.selectedProject?.name
                 )
             }
     }
@@ -387,6 +454,7 @@ struct HistoryListView: View {
         )
         var seen = Set<String>()
         return appState.allSessionSummaries
+            .filter { projectNames[$0.projectId] != nil }
             .sorted { Self.sessionOrder($0, $1) }
             .filter { seen.insert($0.id).inserted }
             .map { summary in
@@ -397,6 +465,7 @@ struct HistoryListView: View {
                     updatedAt: summary.updatedAt,
                     isPinned: summary.isPinned,
                     isCompleted: summary.isCompleted,
+                    providers: summary.displayedProviders,
                     projectName: projectNames[summary.projectId]
                 )
             }
@@ -445,4 +514,31 @@ private struct StreamingIndicator: View {
         .environment(AppState())
         .environment(WindowState())
         .frame(width: 260)
+}
+
+struct HistoryProviderMarks: View {
+    let providers: [ChatProvider]
+    let size: CGFloat
+
+    var body: some View {
+        if providers.count == 2 {
+            HStack(spacing: -size * 0.28) {
+                ProviderMark(providers[0], size: size)
+                ZStack {
+                    Circle()
+                        .fill(.black)
+                        .frame(width: size + 2, height: size + 2)
+                        .blendMode(.destinationOut)
+                    ProviderMark(providers[1], size: size)
+                }
+                .frame(width: size, height: size)
+            }
+            .compositingGroup()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "Claude + OpenAI Codex"))
+            .help("Claude + OpenAI Codex")
+        } else if let provider = providers.first {
+            ProviderMark(provider, size: size)
+        }
+    }
 }

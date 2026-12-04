@@ -1,4 +1,5 @@
 import XCTest
+import ClarcCore
 @testable import Clarc
 
 final class ClaudeSettingsPermissionsTests: XCTestCase {
@@ -266,5 +267,36 @@ final class ClaudeSettingsPermissionsTests: XCTestCase {
         let nowhere = FileManager.default.temporaryDirectory.appendingPathComponent("clarc-none-\(UUID().uuidString)")
         let r = ClaudeSettingsPermissions.load(projectPath: nowhere.path, homeDirectory: nowhere)
         XCTAssertFalse(r.autoApproves(toolName: "Bash", command: "ls"))
+    }
+}
+
+extension ClaudeSettingsPermissionsTests {
+    @MainActor
+    func testModelCapabilitiesFilterSessionOverridesAndFastSettings() async throws {
+        let app = AppState()
+        let modelID = "fixture-" + UUID().uuidString
+        let payload = Data("""
+        [{"value":"default","displayName":"Default","resolvedModel":"MODEL","supportsFastMode":true,"supportsEffort":true,"supportedEffortLevels":["xhigh","max"]},
+         {"value":"opus[1m]","displayName":"Opus","resolvedModel":"MODEL","supportsFastMode":true,"supportedEffortLevels":["xhigh","max"]},
+         {"value":"haiku","displayName":"Haiku"}]
+        """.replacingOccurrences(of: "MODEL", with: modelID).utf8)
+        app.claudeCatalog = try JSONDecoder().decode([ClaudeService.Model].self, from: payload)
+        XCTAssertEqual(app.efforts(for: "opus"), ["xhigh", "max"])
+        XCTAssertNil(app.validatedEffort("max", for: "haiku"))
+        XCTAssertNil(app.validatedEffort("ultracode", for: "haiku"))
+        XCTAssertNil(app.claudeFastMode(for: "haiku"))
+        XCTAssertTrue(app.supportsUltracode(for: "opus"))
+        XCTAssertFalse(app.efforts(for: "opus").contains("ultracode"))
+        let window = WindowState()
+        window.sessionModel = "opus[1m]"
+        defer { app.setClaudeFastMode(false, for: modelID) }
+        for enabled in [true, false] {
+            await app.sendSlashCommand(enabled ? "/fast on" : "/fast off", in: window)
+            XCTAssertEqual(app.claudeFastMode(for: "default"), enabled)
+            let json = await app.permission.generateHookSettings(permissionMode: .default, fastMode: app.claudeFastMode(for: modelID))
+            let settings = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            XCTAssertEqual(settings["fastMode"] as? Bool, enabled)
+            XCTAssertNotNil(settings["hooks"])
+        }
     }
 }

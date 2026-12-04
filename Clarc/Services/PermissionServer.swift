@@ -165,9 +165,11 @@ actor PermissionServer {
 
     /// Called by the UI when the user answers an AskUserQuestion prompt.
     /// Stores the updated tool input (questions + answers) and resolves the pending hook as allow.
-    func respondAskUserQuestion(toolUseId: String, updatedInput: JSONValue) async {
+    func respondAskUserQuestion(toolUseId: String, updatedInput: JSONValue) async -> Bool {
+        guard pending[toolUseId]?.toolName == "AskUserQuestion" else { return false }
         pending[toolUseId]?.updatedInput = updatedInput
         await respond(toolUseId: toolUseId, decision: .allow)
+        return true
     }
 
     /// Called by the UI when the user makes a decision.
@@ -267,7 +269,7 @@ actor PermissionServer {
     /// the CLI emits a fallback "Answer questions?" error result and pushes on. So we
     /// always register a hook; the matcher just narrows to AskUserQuestion-only when
     /// permissions are bypassed.
-    func generateHookSettings(permissionMode: PermissionMode, ultracode: Bool = false) -> String {
+    func generateHookSettings(permissionMode: PermissionMode, ultracode: Bool = false, fastMode: Bool? = nil) -> String {
         let url = "http://127.0.0.1:\(port)/hook/pre-tool-use/\(appSecret)/\(runToken)"
         let matcher: String = permissionMode.skipsHookPipeline
             ? "^AskUserQuestion$"
@@ -290,6 +292,7 @@ actor PermissionServer {
         ]
         // Ultracode is a Claude Code setting, not an effort level. The CLI takes a single
         // --settings flag, so it rides in the same file as the hook configuration.
+        if let fastMode { settings["fastMode"] = fastMode }
         if ultracode {
             settings["ultracode"] = true
         }
@@ -301,8 +304,8 @@ actor PermissionServer {
     }
 
     /// Write hook settings to a temporary file and return its path.
-    func writeHookSettingsFile(permissionMode: PermissionMode, ultracode: Bool = false) throws -> String {
-        let json = generateHookSettings(permissionMode: permissionMode, ultracode: ultracode)
+    func writeHookSettingsFile(permissionMode: PermissionMode, ultracode: Bool = false, fastMode: Bool? = nil) throws -> String {
+        let json = generateHookSettings(permissionMode: permissionMode, ultracode: ultracode, fastMode: fastMode)
         let tempDir = FileManager.default.temporaryDirectory
         let filePath = tempDir.appendingPathComponent("claudework-hooks-\(UUID().uuidString).json")
         try json.write(to: filePath, atomically: true, encoding: .utf8)

@@ -25,6 +25,7 @@ let package = Package(
                 .defaultIsolation(MainActor.self),
             ]
         ),
+        .testTarget(name: "ClarcChatKitTests", dependencies: ["ClarcChatKit"]),
         .testTarget(
             name: "ClarcCoreTests",
             dependencies: ["ClarcCore"],

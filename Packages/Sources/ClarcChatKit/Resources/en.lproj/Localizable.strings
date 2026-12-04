@@ -32,3 +32,28 @@
 "isTerminalCommand: true runs the message as a terminal command instead of sending it to chat." = "isTerminalCommand: true runs the message as a terminal command instead of sending it to chat.";
 "Shortcut button label" = "Shortcut button label";
 "Message sent to Claude or command run in terminal" = "Message sent to Claude or command run in terminal";
+"Select response speed" = "Select response speed";
+
+"Scroll to latest message" = "Scroll to latest message";
+
+"Image unavailable" = "Image unavailable";
+
+"Answer could not be sent. Try again." = "Answer could not be sent. Try again.";
+
+"Submit" = "Submit";
+
+"Thinking details" = "Thinking details";
+
+"Thinking…" = "Thinking…";
+
+"Thought for %@" = "Thought for %@";
+
+"Encrypted thought (redacted)" = "Encrypted thought (redacted)";
+
+"Worked for %@" = "Worked for %@";
+"Work details" = "Work details";
+"File operations (%lld)" = "File operations (%lld)";
+"Commands (%lld)" = "Commands (%lld)";
+
+"Send now" = "Send now";
+"Stop response and send now" = "Stop response and send now";

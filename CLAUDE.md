@@ -54,7 +54,6 @@ The codebase is split into two Swift packages under `Packages/`:
 | `PermissionServer` | Network framework-based local HTTP server (ports 19836–19846). Receives CLI PreToolUse hook requests and holds the connection until UI approval |
 | `GitHubService` | OAuth Device Flow authentication, Keychain token storage, SSH key generation/registration, repo cloning |
 | `PersistenceService` | JSON file-based persistence at `~/Library/Application Support/Clarc/`. Per-project/session directory structure |
-| `MarketplaceService` | Parallel fetch of plugin catalog from 4 Anthropic GitHub repos, 5-minute cache |
 | `RateLimitService` | Anthropic usage API polling, OAuth token refresh, usage tracking |
 | `UpdateService` | Sparkle-based auto-update manager. Starts updater on launch; exposes `checkForUpdates()` for menu-initiated checks |
 | `BashSafety` | Whitelist-based read-only command validator. Blocks mutating git/claude/npm subcommands and write redirections |
@@ -72,12 +71,12 @@ The codebase is split into two Swift packages under `Packages/`:
 - `MainView`: NavigationSplitView (sidebar + detail) with project tab bar
 - `ProjectWindowView`: Dedicated single-project window (opened by double-clicking a project tab)
 - `SettingsView`: App settings window (model defaults, appearance, etc.)
-- `Chat/`: Main chat UI, message streaming, slash commands, attachments, marketplace, file diff, status line
+- `Chat/`: Main chat UI, message streaming, slash commands, attachments, file diff, status line
 - `Sidebar/`: Project list, session history, file tree, Git status, file preview, GitHub repo list
 - `Onboarding/`: Initial setup flow, GitHub login
 - `Permission/`: Risk-based (Safe/Moderate/High) tool approval modals
 - `Terminal/`: SwiftTerm-based built-in terminal
-- `UserManualView`: In-app user guide (Help menu). NavigationSplitView with topic list and detail. Topics: overview, projects, chat, shortcuts, slash commands, attachments, shortcut buttons, terminal, marketplace, permissions
+- `UserManualView`: In-app user guide (Help menu). NavigationSplitView with topic list and detail. Topics: overview, projects, chat, shortcuts, slash commands, attachments, shortcut buttons, terminal, permissions
 - `InspectorMemoPanel`: Sidebar inspector panel with a rich-text (NSTextView) memo editor, persisted per project
 
 ### Compiler Settings

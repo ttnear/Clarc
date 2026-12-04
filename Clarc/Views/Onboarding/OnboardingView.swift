@@ -1,4 +1,5 @@
 import SwiftUI
+import ClarcChatKit
 import ClarcCore
 
 struct OnboardingView: View {
@@ -32,9 +33,7 @@ struct OnboardingView: View {
 
     private var cliCheckStep: some View {
         VStack(spacing: 20) {
-            Image(systemName: "terminal")
-                .font(.system(size: ClaudeTheme.size(48)))
-                .foregroundStyle(ClaudeTheme.accent)
+            ProviderMark(.claude, size: ClaudeTheme.size(46))
 
             Text("Claude CLI Installation Check")
                 .font(.title2)
@@ -135,6 +134,9 @@ struct OnboardingView: View {
         }
 
         isCheckingCLI = false
+        if cliInstalled, let binary = await appState.claude.findClaudeBinary() {
+            await appState.loadClaudeModels(binary: binary)
+        }
     }
 
 }

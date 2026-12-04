@@ -19,6 +19,9 @@ struct FileInspectorView: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
 
+    @State private var showDiscardConfirmation = false
+    @State private var closeAfterDiscard = false
+
     private var isDirty: Bool {
         isEditing && editingContent != (content ?? "")
     }
@@ -45,24 +48,18 @@ struct FileInspectorView: View {
         }
         .background(ClaudeTheme.background)
         .background {
-            // Cmd+S: Save
-            Button("") { Task { await saveFile() } }
-                .keyboardShortcut("s", modifiers: .command)
-                .disabled(!isDirty || isSaving)
-                .opacity(0)
-                .allowsHitTesting(false)
-            // ESC: Cancel editing if in edit mode, otherwise close the inspector
-            Button("") {
-                if isEditing {
-                    isEditing = false
-                    editingContent = content ?? ""
-                } else {
-                    windowState.inspectorFile = nil
-                }
-            }
+            Button("") { leaveEditor(close: !isEditing) }
             .keyboardShortcut(.escape, modifiers: [])
             .opacity(0)
             .allowsHitTesting(false)
+        }
+        .interactiveDismissDisabled(isDirty || isSaving)
+        .alert("Discard changes?", isPresented: $showDiscardConfirmation) {
+            Button("Cancel", role: .cancel) {}
+            Button("Discard", role: .destructive) {
+                isEditing = false
+                if closeAfterDiscard { windowState.inspectorFile = nil }
+            }
         }
         .task(id: filePath) {
             isEditing = false
@@ -95,21 +92,23 @@ struct FileInspectorView: View {
                 .padding(.vertical, 2)
                 .background(ClaudeTheme.surfaceSecondary, in: Capsule())
 
-            if content != nil {
+            if isEditing {
+                Button("Cancel") { leaveEditor(close: false) }
+                    .disabled(isSaving)
+                Button("Save") { Task { await saveFile() } }
+                    .keyboardShortcut("s", modifiers: .command)
+                    .disabled(!isDirty || isSaving)
+            } else if let content {
                 Button {
-                    if !isEditing {
-                        editingContent = content ?? ""
-                    }
-                    isEditing.toggle()
+                    editingContent = content
+                    isEditing = true
                 } label: {
-                    Image(systemName: isEditing ? "checkmark.circle" : "pencil")
-                        .font(.system(size: ClaudeTheme.size(12)))
-                        .foregroundStyle(isEditing ? ClaudeTheme.statusSuccess : ClaudeTheme.textSecondary)
+                    Image(systemName: "pencil")
                         .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(isEditing ? "Preview" : "Edit")
+                .accessibilityLabel("Edit")
+                .help("Edit")
             }
 
             if let content, !isEditing {
@@ -124,7 +123,7 @@ struct FileInspectorView: View {
                 .help(isCopied ? "Copied" : "Copy")
             }
 
-            Button { windowState.inspectorFile = nil } label: {
+            Button { leaveEditor(close: true) } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: ClaudeTheme.size(11), weight: .medium))
                     .foregroundStyle(ClaudeTheme.textSecondary)
@@ -132,6 +131,7 @@ struct FileInspectorView: View {
                     .background(ClaudeTheme.surfaceSecondary, in: Circle())
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("Close")
             .focusable(false)
         }
         .padding(.horizontal, 12)
@@ -167,6 +167,7 @@ struct FileInspectorView: View {
                 ClaudeThemeDivider()
             }
             TextEditor(text: $editingContent)
+                .disabled(isSaving)
                 .font(.system(size: ClaudeTheme.size(12), design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .background(ClaudeTheme.codeBackground)
@@ -206,7 +207,20 @@ struct FileInspectorView: View {
 
     // MARK: - File Saving
 
+    private func leaveEditor(close: Bool) {
+        guard !isSaving else { return }
+        if isDirty {
+            closeAfterDiscard = close
+            showDiscardConfirmation = true
+        } else if close {
+            windowState.inspectorFile = nil
+        } else {
+            isEditing = false
+        }
+    }
+
     private func saveFile() async {
+        guard isDirty, !isSaving else { return }
         isSaving = true
         saveError = nil
         let textToSave = editingContent

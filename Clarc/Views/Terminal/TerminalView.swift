@@ -1,4 +1,5 @@
 import SwiftUI
+import ClarcChatKit
 import ClarcCore
 import SwiftTerm
 
@@ -43,6 +44,14 @@ struct EmbeddedTerminalView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> LocalProcessTerminalView {
         let tv = LocalProcessTerminalView(frame: .zero)
+        // Starship and other prompts use private-use glyphs from Nerd Fonts.
+        for name in ["MapleMono-NF-KR-Regular", "JetBrainsMonoNFM-Regular", "MesloLGS-NF-Regular"] {
+            if let font = NSFont(name: name, size: tv.font.pointSize),
+               font.coveredCharacterSet.contains(Unicode.Scalar(0xF418)!) {
+                tv.font = font
+                break
+            }
+        }
 
         // Apply the active theme and keep following later theme switches.
         context.coordinator.attach(terminalView: tv)
@@ -127,7 +136,12 @@ struct EmbeddedTerminalView: NSViewRepresentable {
             if !firstLine.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     guard proc?.terminated != true else { return }
-                    tv.send(data: Array((command + "\r").utf8)[...])
+                    // TUI paste detection can consume Return when it arrives in the same burst.
+                    tv.send(data: Array(command.utf8)[...])
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        guard proc?.terminated != true else { return }
+                        tv.send(data: [13])
+                    }
                 }
             } else {
                 self.pollAndSend(tv: tv, command: command, attempt: attempt + 1)
@@ -218,8 +232,12 @@ struct InteractiveTerminalPopup: View {
         VStack(spacing: 0) {
             // Header
             HStack(spacing: 8) {
-                Image(systemName: "terminal")
-                    .foregroundStyle(ClaudeTheme.accent)
+                if let provider = state.provider {
+                    ProviderMark(provider, size: ClaudeTheme.size(15))
+                } else {
+                    Image(systemName: "terminal")
+                        .foregroundStyle(ClaudeTheme.accent)
+                }
                 Text(state.title)
                     .font(.system(size: ClaudeTheme.size(13), weight: .medium, design: .monospaced))
                     .foregroundStyle(ClaudeTheme.textPrimary)

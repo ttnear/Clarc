@@ -53,7 +53,10 @@ public actor CLISessionStore {
         }
     }()
 
-    public init(metaStore: SessionMetaStore) {
+    private let projectDirectory: URL?
+
+    public init(metaStore: SessionMetaStore, projectDirectory: URL? = nil) {
+        self.projectDirectory = projectDirectory
         self.metaStore = metaStore
     }
 
@@ -64,6 +67,7 @@ public actor CLISessionStore {
     /// lossy slash/dot encoding) and falls back to forward encoding when no
     /// index entry exists yet.
     public func directory(forCwd cwd: String) async -> URL {
+        if let projectDirectory { return projectDirectory }
         await ensureCwdIndex()
         if let url = cwdIndex[cwd.standardizedCwd()] { return url }
         return CLIProjectsDirectory.directory(forCwd: cwd)
@@ -372,27 +376,27 @@ public actor CLISessionStore {
         }
         // Tolerate an in-flight final write (jsonl is append-only) — the trailing
         // partial line fails JSON decode and is silently skipped, satisfying S1.
-        let content = String(data: data, encoding: .utf8) ?? ""
-        for sub in content.split(separator: "\n", omittingEmptySubsequences: true) {
-            let rawLine = String(sub)
-            guard let lineData = rawLine.data(using: .utf8) else { continue }
-
-            if rawLine.contains("\"type\":\"ai-title\""),
-               let title = try? decoder.decode(AITitleLine.self, from: lineData).aiTitle,
-               !title.isEmpty {
-                latestAITitle = title
-                continue
-            }
-
-            guard let decoded = try? decoder.decode(CLISessionLine.self, from: lineData) else { continue }
-            if firstTimestamp == nil {
-                switch decoded {
-                case .user(let u): firstTimestamp = u.timestamp
-                case .assistant(let a): firstTimestamp = a.timestamp
-                case .skip: break
+        let titleMarker = Data(#""type":"ai-title""#.utf8)
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            for line in raw.bindMemory(to: UInt8.self).split(separator: 0x0A) {
+                let lineData = data[line.startIndex..<line.endIndex]
+                if lineData.range(of: titleMarker) != nil,
+                   let title = try? decoder.decode(AITitleLine.self, from: lineData).aiTitle,
+                   !title.isEmpty {
+                    latestAITitle = title
+                    continue
                 }
+
+                guard let decoded = try? decoder.decode(CLISessionLine.self, from: lineData) else { continue }
+                if firstTimestamp == nil {
+                    switch decoded {
+                    case .user(let u): firstTimestamp = u.timestamp
+                    case .assistant(let a): firstTimestamp = a.timestamp
+                    case .skip: break
+                    }
+                }
+                lines.append(decoded)
             }
-            lines.append(decoded)
         }
         guard !lines.isEmpty else { return nil }
 

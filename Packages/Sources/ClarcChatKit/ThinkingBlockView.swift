@@ -1,46 +1,23 @@
 import SwiftUI
 import ClarcCore
 
-/// Renders an assistant `thinking` block. Auto-expands while it is streaming
-/// so the user can read the reasoning live; once a duration is recorded the
-/// view stays expanded if the user hasn't interacted, then auto-collapses on
-/// the next render — clicking the header overrides either state and sticks.
+/// A single, initially collapsed disclosure for the reasoning in a turn.
 struct ThinkingBlockView: View {
+    @Environment(\.locale) private var locale
     let block: MessageBlock
     let isMessageStreaming: Bool
 
-    @State private var userToggle: Bool? = nil
+    @State private var isExpanded = false
     @State private var isCopied = false
-    @State private var isHovering = false
 
     private var isThisBlockStreaming: Bool {
         isMessageStreaming && block.thinkingDuration == nil && !block.isThinkingRedacted
-    }
-
-    private var isExpanded: Bool {
-        userToggle ?? isThisBlockStreaming
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             if isExpanded { body(content: thinkingText) }
-        }
-        .background(
-            RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall)
-                .fill(ClaudeTheme.surfacePrimary.opacity(0.5))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall)
-                .strokeBorder(ClaudeTheme.border, lineWidth: 0.5)
-        )
-        .onHover { isHovering = $0 }
-        .onChange(of: block.thinkingDuration) { _, newValue in
-            // Auto-collapse on stream completion, but only if the user has not
-            // already expressed a preference by clicking the header.
-            if newValue != nil && userToggle == nil {
-                userToggle = false
-            }
         }
     }
 
@@ -51,7 +28,7 @@ struct ThinkingBlockView: View {
     private var header: some View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) {
-                userToggle = !isExpanded
+                isExpanded.toggle()
             }
         } label: {
             HStack(spacing: 6) {
@@ -61,15 +38,13 @@ struct ThinkingBlockView: View {
                 headerLabel
                     .font(.system(size: ClaudeTheme.messageSize(12), weight: .medium))
                     .foregroundStyle(ClaudeTheme.textSecondary)
-                Spacer(minLength: 6)
                 if !block.isThinkingRedacted {
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: ClaudeTheme.messageSize(9), weight: .semibold))
                         .foregroundStyle(ClaudeTheme.textTertiary)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -84,9 +59,9 @@ struct ThinkingBlockView: View {
             Text("Thinking…", bundle: .module)
         } else if let duration = block.thinkingDuration {
             Text(String(format: String(localized: "Thought for %@", bundle: .module),
-                        duration.formattedDuration))
+                        duration.formattedDuration(locale: locale)))
         } else {
-            Text("Thought", bundle: .module)
+            Text("Thinking details", bundle: .module)
         }
     }
 
@@ -103,19 +78,17 @@ struct ThinkingBlockView: View {
                         .fill(ClaudeTheme.border)
                         .frame(width: 2)
                         .padding(.vertical, 2)
-                    Text(content)
-                        .font(.system(size: ClaudeTheme.messageSize(12)))
-                        .italic()
+                    Group {
+                        if isThisBlockStreaming { StreamingMarkdownView(text: content) }
+                        else { MarkdownContentView(text: content) }
+                    }
                         .foregroundStyle(ClaudeTheme.textSecondary)
-                        .lineSpacing(3)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if isHovering && !isMessageStreaming {
+                if !isMessageStreaming {
                     Button {
                         copyToClipboard(thinkingText, feedback: $isCopied)
                     } label: {
@@ -130,8 +103,9 @@ struct ThinkingBlockView: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .padding(6)
-                    .transition(.opacity.animation(.easeInOut(duration: 0.15)))
+                    .accessibilityLabel(Text("Copy", bundle: .module))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding([.bottom, .trailing], 6)
                 }
             }
         }

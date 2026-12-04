@@ -7,12 +7,10 @@ import ClarcCore
 struct WebPreviewButton: View {
     let messages: [ChatMessage]
     @State private var showPreview = false
-    @State private var previewURL: URL?
 
     var body: some View {
         if let url = detectedURL {
             Button {
-                previewURL = url
                 showPreview = true
             } label: {
                 HStack(spacing: 6) {
@@ -26,22 +24,30 @@ struct WebPreviewButton: View {
             }
             .buttonStyle(ClaudeAccentButtonStyle())
             .sheet(isPresented: $showPreview) {
-                if let url = previewURL {
-                    WebPreviewSheet(url: url)
-                }
+                WebPreviewSheet(url: url)
             }
         }
     }
 
     private var detectedURL: URL? {
-        let allText = messages.map { $0.content }.joined(separator: "\n")
-        let pattern = #"https?://(?:localhost|127\.0\.0\.1):\d{2,5}[/\w.-]*"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: allText, range: NSRange(allText.startIndex..., in: allText)),
-              let range = Range(match.range, in: allText) else {
-            return nil
+        Self.latestURL(in: messages)
+    }
+
+    private static let links = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    static func latestURL(in messages: [ChatMessage]) -> URL? {
+        for message in messages.reversed() {
+            let text = message.content
+            let matches = links?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
+            for match in matches.reversed() {
+                guard let url = match.url, let scheme = url.scheme?.lowercased(),
+                      ["http", "https"].contains(scheme),
+                      ["localhost", "127.0.0.1", "[::1]", "::1"].contains(url.host?.lowercased() ?? ""),
+                      url.user == nil, url.password == nil else { continue }
+                return url
+            }
         }
-        return URL(string: String(allText[range]))
+        return nil
     }
 }
 
@@ -51,6 +57,7 @@ struct WebPreviewSheet: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
     @State private var isLoading = true
+    @State private var loadError: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -88,6 +95,7 @@ struct WebPreviewSheet: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Close")
+                .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -96,9 +104,14 @@ struct WebPreviewSheet: View {
             ClaudeThemeDivider()
 
             // Web View
-            WebViewWrapper(url: url, isLoading: $isLoading)
+            WebViewWrapper(url: url, isLoading: $isLoading, loadError: $loadError)
+                .overlay {
+                    if let loadError {
+                        Text(loadError).multilineTextAlignment(.center).padding()
+                    }
+                }
         }
-        .frame(minWidth: 800, minHeight: 600)
+        .frame(minWidth: 500, idealWidth: 800, minHeight: 360, idealHeight: 600)
     }
 }
 
@@ -107,6 +120,7 @@ struct WebPreviewSheet: View {
 struct WebViewWrapper: NSViewRepresentable {
     let url: URL
     @Binding var isLoading: Bool
+    @Binding var loadError: String?
 
     func makeNSView(context: Context) -> WKWebView {
         let webView = WKWebView()
@@ -127,7 +141,8 @@ struct WebViewWrapper: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            Task { @MainActor in parent.isLoading = true }
+            parent.loadError = nil
+            parent.isLoading = true
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -135,7 +150,17 @@ struct WebViewWrapper: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            Task { @MainActor in parent.isLoading = false }
+            finishWithError(error)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            finishWithError(error)
+        }
+
+        private func finishWithError(_ error: Error) {
+            guard (error as NSError).code != NSURLErrorCancelled else { return }
+            parent.isLoading = false
+            parent.loadError = error.localizedDescription
         }
     }
 }

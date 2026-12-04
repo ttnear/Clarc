@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import ClarcCore
 
@@ -30,63 +31,91 @@ private final class RenderGroupCache: @unchecked Sendable {
     }
 }
 
+// Parse partial responses at a bounded rate and keep them out of the history cache.
+struct StreamingMarkdownView: View {
+    let text: String
+    @State private var rendered: MarkdownContentView?
+    private static let timer = Timer.publish(every: 0.15, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Group {
+            if let rendered { rendered } else { Text(verbatim: text) }
+        }
+        .onAppear { refresh() }
+        .onReceive(Self.timer) { _ in refresh() }
+    }
+
+    private func refresh() {
+        if rendered?.text != text { rendered = MarkdownContentView(text: text, cacheResult: false) }
+    }
+}
+
 // MARK: - Markdown Content View
 
 /// Renders markdown text with styled code blocks, headers, lists, and rich text.
-struct MarkdownContentView: View {
+public struct MarkdownContentView: View {
     let text: String
-    @State private var cachedGroups: [RenderGroup]
-    @State private var cachedText: String
+    private let cachedGroups: [RenderGroup]
 
-    init(text: String) {
+    public init(text: String) { self.init(text: text, cacheResult: true) }
+
+    init(text: String, cacheResult: Bool) {
         self.text = text
+        guard cacheResult else {
+            cachedGroups = Self.buildRenderGroups(for: text)
+            return
+        }
         let groups: [RenderGroup]
-        if let cached = RenderGroupCache.shared.get(text) {
+        let cacheKey = "\(ClaudeTheme.messageSize(15)):\(text)"
+        if let cached = RenderGroupCache.shared.get(cacheKey) {
             groups = cached
         } else {
             groups = Self.buildRenderGroups(for: text)
-            RenderGroupCache.shared.set(text, groups)
+            RenderGroupCache.shared.set(cacheKey, groups)
         }
-        _cachedGroups = State(initialValue: groups)
-        _cachedText = State(initialValue: text)
+        cachedGroups = groups
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(cachedGroups.enumerated()), id: \.offset) { _, group in
                 switch group {
                 case .attributedText(let attrStr):
-                    Text(attrStr)
+                    InlineMarkdownText(attrStr)
+                        .lineSpacing(4)
                         .textSelection(.enabled)
                         // Reserve the text's ideal height so the final line can't be
                         // clipped at the bubble edge (markdown strips trailing newlines).
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                case .listItem(let indent, let marker, let text):
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text(verbatim: marker)
+                            .font(.system(size: ClaudeTheme.messageSize(14)).monospacedDigit())
+                            .foregroundStyle(ClaudeTheme.textSecondary)
+                            .frame(minWidth: 16, alignment: .trailing)
+                        InlineMarkdownText(text)
+                            .lineSpacing(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.leading, CGFloat(min(indent, 12)) * 5)
+                    .textSelection(.enabled)
                 case .blockquote(let attrStr):
                     BlockquoteView(content: attrStr)
                 case .codeBlock(let language, let code):
                     CodeBlockView(language: language, code: code)
-                        .padding(.vertical, 8)
-                case .table(let headers, let rows):
-                    MarkdownTableView(headers: headers, rows: rows)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 3)
+                case .table(let headers, let rows, let alignments):
+                    MarkdownTableView(headers: headers, rows: rows, alignments: alignments)
+                        .padding(.vertical, 3)
                 case .horizontalRule:
                     ClaudeThemeDivider()
                         .padding(.vertical, 8)
                 }
             }
         }
-        .onChange(of: text) { _, newText in
-            guard newText != cachedText else { return }
-            cachedText = newText
-            if let cached = RenderGroupCache.shared.get(newText) {
-                cachedGroups = cached
-            } else {
-                let groups = Self.buildRenderGroups(for: newText)
-                RenderGroupCache.shared.set(newText, groups)
-                cachedGroups = groups
-            }
-        }
+
     }
 
     // MARK: - Render Groups
@@ -96,9 +125,6 @@ struct MarkdownContentView: View {
         var groups: [RenderGroup] = []
         var current = AttributedString()
         var hasContent = false
-        var inListOrQuote = false
-        // On encountering a spacer, just set a flag instead of flushing to keep content in the same Text view
-        // → prevents drag selection from breaking between paragraphs and bullets
         var afterSpacer = false
 
         // Buffer for consecutive blockquote lines; rendered as a single group with a continuous left bar
@@ -136,27 +162,7 @@ struct MarkdownContentView: View {
             }
             current = AttributedString()
             hasContent = false
-            inListOrQuote = false
             afterSpacer = false
-        }
-
-        func addNewline(thinSpacing: Bool = false) {
-            guard hasContent else { return }
-            var sep = AttributedString("\n")
-            if thinSpacing { sep.font = .system(size: 8) }
-            current.append(sep)
-        }
-
-        func appendPrefixed(prefix: String, content: String, contentColor: Color? = nil, thinSep: Bool = false, prefixFont: Font = .system(size: 15)) {
-            addNewline(thinSpacing: thinSep)
-            var prefixAttr = AttributedString(prefix)
-            prefixAttr.font = prefixFont
-            prefixAttr.foregroundColor = ClaudeTheme.accent
-            current.append(prefixAttr)
-            var itemText = inlineMarkdown(content)
-            if let contentColor { itemText.foregroundColor = contentColor }
-            current.append(itemText)
-            hasContent = true
         }
 
         for block in blocks {
@@ -170,56 +176,36 @@ struct MarkdownContentView: View {
                 flush()
                 groups.append(.codeBlock(language: lang, code: code))
 
-            case .table(let headers, let rows):
+            case .table(let headers, let rows, let alignments):
                 flush()
-                groups.append(.table(headers: headers, rows: rows))
+                groups.append(.table(headers: headers, rows: rows, alignments: alignments))
 
             case .horizontalRule:
                 flush()
                 groups.append(.horizontalRule)
 
             case .heading(let level, let content):
-                if hasContent {
-                    current.append(AttributedString("\n\n"))
-                }
-                afterSpacer = false
-                inListOrQuote = false
-                var heading = inlineMarkdown(content)
-                heading.font = fontForHeading(level)
-                current.append(heading)
-                hasContent = true
+                flush()
+                let size: CGFloat = [21, 18, 16, 15, 15, 15][level - 1]
+                groups.append(.attributedText(parseInlineMarkdown(content, size: size, weight: .semibold)))
 
             case .text(let content):
-                if hasContent {
-                    // Paragraph break (\n\n) when transitioning from spacer or list → text
-                    if afterSpacer || inListOrQuote {
-                        current.append(AttributedString("\n"))
-                    }
-                }
+                if hasContent { current.append(AttributedString(afterSpacer ? "\n\n" : "\n")) }
                 afterSpacer = false
-                inListOrQuote = false
-                addNewline()
-                var textAttr = inlineMarkdown(content)
-                current.append(textAttr)
+                current.append(inlineMarkdown(content))
                 hasContent = true
 
-            case .unorderedListItem(let content):
-                if hasContent && afterSpacer && inListOrQuote {
-                    current.append(AttributedString("\n"))
-                }
-                let isFirstBullet = hasContent && !inListOrQuote
-                afterSpacer = false
-                inListOrQuote = true
-                appendPrefixed(prefix: "  \u{2022} ", content: content, thinSep: isFirstBullet)
+            case .unorderedListItem(let indent, let content):
+                flush()
+                let checked = content.lowercased().hasPrefix("[x] ")
+                let task = checked || content.hasPrefix("[ ] ")
+                let marker = task ? (checked ? "☑" : "☐") : "•"
+                groups.append(.listItem(indent: indent.count, marker: marker,
+                                        text: inlineMarkdown(task ? String(content.dropFirst(4)) : content)))
 
-            case .orderedListItem(let number, let content):
-                if hasContent && afterSpacer && inListOrQuote {
-                    current.append(AttributedString("\n"))
-                }
-                let isFirstOrdered = hasContent && !inListOrQuote
-                afterSpacer = false
-                inListOrQuote = true
-                appendPrefixed(prefix: "  \(number). ", content: content, thinSep: isFirstOrdered, prefixFont: .system(size: 15).monospacedDigit())
+            case .orderedListItem(let indent, let number, let content):
+                flush()
+                groups.append(.listItem(indent: indent.count, marker: "\(number).", text: inlineMarkdown(content)))
 
             case .blockquote(let content):
                 if quoteHasContent {
@@ -253,26 +239,15 @@ struct MarkdownContentView: View {
         parseInlineMarkdown(content)
     }
 
-    private static func fontForHeading(_ level: Int) -> Font {
-        switch level {
-        case 1: return .system(size: 20, weight: .bold)
-        case 2: return .system(size: 18, weight: .bold)
-        case 3: return .system(size: 16, weight: .semibold)
-        case 4: return .system(size: 15, weight: .semibold)
-        case 5: return .system(size: 15, weight: .medium)
-        default: return .system(size: 15, weight: .medium)
-        }
-    }
-
     // MARK: - Block Parsing
 
-    private static func parseBlocks(from text: String) -> [MarkdownBlock] {
+    static func parseBlocks(from text: String) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
-        let lines = text.components(separatedBy: "\n")
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
         var currentText = ""
-        var inCodeBlock = false
+        var openFence: (marker: Character, length: Int)?
         var codeLanguage = ""
-        var codeContent = ""
+        var codeLines: [String] = []
         var index = 0
 
         func flushText() {
@@ -286,34 +261,36 @@ struct MarkdownContentView: View {
         while index < lines.count {
             let line = lines[index]
 
-            // Code block handling
-            if !inCodeBlock && line.hasPrefix("```") {
-                flushText()
-                inCodeBlock = true
-                codeLanguage = String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-                codeContent = ""
-                index += 1
-                continue
-            }
-
-            if inCodeBlock {
-                if line.hasPrefix("```") {
-                    blocks.append(.codeBlock(language: codeLanguage, code: codeContent.trimmingTrailingNewlines()))
-                    inCodeBlock = false
-                    codeLanguage = ""
-                    codeContent = ""
+            let indent = line.prefix { $0 == " " }.count
+            let candidate = line.dropFirst(indent)
+            if let fence = openFence {
+                let run = candidate.prefix { $0 == fence.marker }
+                if indent <= 3, run.count >= fence.length, candidate.dropFirst(run.count).allSatisfy(\.isWhitespace) {
+                    blocks.append(.codeBlock(language: codeLanguage, code: codeLines.joined(separator: "\n")))
+                    openFence = nil
+                    codeLines.removeAll(keepingCapacity: true)
                 } else {
-                    if !codeContent.isEmpty { codeContent += "\n" }
-                    codeContent += line
+                    codeLines.append(line)
                 }
                 index += 1
                 continue
+            }
+            if indent <= 3, let marker = candidate.first, marker == "`" || marker == "~" {
+                let length = candidate.prefix { $0 == marker }.count
+                let info = candidate.dropFirst(length)
+                if length >= 3, marker == "~" || !info.contains("`") {
+                    flushText()
+                    openFence = (marker, length)
+                    codeLanguage = String(info.split(whereSeparator: \.isWhitespace).first ?? "")
+                    index += 1
+                    continue
+                }
             }
 
             // Table detection: check if current line + next two lines form a table
             if let table = parseTable(lines: lines, startIndex: index) {
                 flushText()
-                blocks.append(.table(headers: table.headers, rows: table.rows))
+                blocks.append(.table(headers: table.headers, rows: table.rows, alignments: table.alignments))
                 index = table.endIndex
                 continue
             }
@@ -342,7 +319,7 @@ struct MarkdownContentView: View {
             // Unordered list item
             if let listContent = parseUnorderedListItem(line) {
                 flushText()
-                blocks.append(.unorderedListItem(content: listContent))
+                blocks.append(.unorderedListItem(indent: String(line.prefix(while: \.isWhitespace)), content: listContent))
                 index += 1
                 continue
             }
@@ -350,7 +327,7 @@ struct MarkdownContentView: View {
             // Ordered list item
             if let (number, listContent) = parseOrderedListItem(line) {
                 flushText()
-                blocks.append(.orderedListItem(number: number, content: listContent))
+                blocks.append(.orderedListItem(indent: String(line.prefix(while: \.isWhitespace)), number: number, content: listContent))
                 index += 1
                 continue
             }
@@ -384,8 +361,8 @@ struct MarkdownContentView: View {
         }
 
         // Handle remaining content
-        if inCodeBlock && !codeContent.isEmpty {
-            blocks.append(.codeBlock(language: codeLanguage, code: codeContent.trimmingTrailingNewlines()))
+        if openFence != nil {
+            blocks.append(.codeBlock(language: codeLanguage, code: codeLines.joined(separator: "\n")))
         } else {
             flushText()
         }
@@ -395,7 +372,7 @@ struct MarkdownContentView: View {
 
     // MARK: - Table Parsing
 
-    private static func parseTable(lines: [String], startIndex: Int) -> (headers: [String], rows: [[String]], endIndex: Int)? {
+    private static func parseTable(lines: [String], startIndex: Int) -> (headers: [String], rows: [[String]], alignments: [TextAlignment], endIndex: Int)? {
         guard startIndex + 1 < lines.count else { return nil }
 
         let headerLine = lines[startIndex]
@@ -405,11 +382,15 @@ struct MarkdownContentView: View {
         guard headerLine.contains("|") else { return nil }
 
         // Separator must be like |---|---| or ---|---
-        let separatorTrimmed = separatorLine.trimmingCharacters(in: .whitespaces)
-        guard isTableSeparator(separatorTrimmed) else { return nil }
-
         let headers = parseTableRow(headerLine)
-        guard !headers.isEmpty else { return nil }
+        let separators = parseTableRow(separatorLine)
+        guard !headers.isEmpty, separators.count == headers.count,
+              separators.allSatisfy({ cell in
+                  var dashes = cell[...]
+                  if dashes.first == ":" { dashes = dashes.dropFirst() }
+                  if dashes.last == ":" { dashes = dashes.dropLast() }
+                  return !dashes.isEmpty && dashes.allSatisfy { $0 == "-" }
+              }) else { return nil }
 
         // Collect data rows
         var rows: [[String]] = []
@@ -421,33 +402,38 @@ struct MarkdownContentView: View {
 
             // Stop if empty line or non-table line
             guard !trimmed.isEmpty, trimmed.contains("|") else { break }
-            // Skip if it's another separator line
-            guard !isTableSeparator(trimmed) else {
-                currentIndex += 1
-                continue
-            }
-
             let cells = parseTableRow(rowLine)
             rows.append(cells)
             currentIndex += 1
         }
 
-        return (headers: headers, rows: rows, endIndex: currentIndex)
-    }
-
-    private static func isTableSeparator(_ line: String) -> Bool {
-        let stripped = line.replacingOccurrences(of: " ", with: "")
-        // Must contain at least one -- pattern and only |, -, :, spaces (GFM: one or more dashes per cell)
-        guard stripped.contains("--") else { return false }
-        return stripped.allSatisfy { $0 == "|" || $0 == "-" || $0 == ":" }
+        let alignments: [TextAlignment] = separators.map { marker in
+            guard marker.hasSuffix(":") else { return .leading }
+            return marker.hasPrefix(":") ? .center : .trailing
+        }
+        return (headers, rows, alignments, currentIndex)
     }
 
     private static func parseTableRow(_ line: String) -> [String] {
-        var content = line.trimmingCharacters(in: .whitespaces)
-        // Remove leading/trailing pipes
-        if content.hasPrefix("|") { content = String(content.dropFirst()) }
-        if content.hasSuffix("|") { content = String(content.dropLast()) }
-        return content.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        var cells: [String] = []
+        var cell = ""
+        var backslashes = 0
+        var endsWithDelimiter = false
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        let body = trimmed.hasPrefix("|") ? trimmed.dropFirst() : trimmed[...]
+        for char in body {
+            endsWithDelimiter = char == "|" && backslashes.isMultiple(of: 2)
+            if endsWithDelimiter {
+                cells.append(cell.trimmingCharacters(in: .whitespaces))
+                cell = ""
+            } else {
+                if char == "|" { cell.removeLast() }
+                cell.append(char)
+            }
+            backslashes = char == "\\" ? backslashes + 1 : 0
+        }
+        if !endsWithDelimiter { cells.append(cell.trimmingCharacters(in: .whitespaces)) }
+        return cells
     }
 
     // MARK: - Line Parsers
@@ -490,26 +476,39 @@ struct MarkdownContentView: View {
 // MARK: - Render Group
 
 private enum RenderGroup {
+    case listItem(indent: Int, marker: String, text: AttributedString)
     case attributedText(AttributedString)
     case blockquote(AttributedString)
     case codeBlock(language: String, code: String)
-    case table(headers: [String], rows: [[String]])
+    case table(headers: [String], rows: [[String]], alignments: [TextAlignment])
     case horizontalRule
 }
 
-private func parseInlineMarkdown(_ content: String) -> AttributedString {
-    let autoLinked = autoLinkURLs(sanitizeMarkdownLinkURLs(content))
+func parseInlineMarkdown(_ content: String, size: CGFloat = 15, weight: Font.Weight = .regular) -> AttributedString {
+    let markdown = sanitizeMarkdownLinkURLs(content)
     guard var result = try? AttributedString(
-        markdown: autoLinked,
+        markdown: markdown,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
     ) else {
         return AttributedString(content)
+    }
+    // Detect links after parsing so code spans and explicit link destinations remain literal.
+    for run in result.runs where run.link == nil && run.inlinePresentationIntent?.contains(.code) != true {
+        let value = String(result[run.range].characters)
+        guard value.contains("://") else { continue }
+        for match in markdownLinkDetector?.matches(in: value, range: NSRange(value.startIndex..., in: value)) ?? [] {
+            guard let url = match.url, ["http", "https"].contains(url.scheme?.lowercased()),
+                  let range = Range(match.range, in: value) else { continue }
+            let start = result.characters.index(run.range.lowerBound, offsetBy: value.distance(from: value.startIndex, to: range.lowerBound))
+            let end = result.characters.index(start, offsetBy: value[range].count)
+            result[start..<end].link = url
+        }
     }
     // Apply base font per-run to preserve bold/italic emphasis from markdown parsing
     var codeRanges: [Range<AttributedString.Index>] = []
     for run in result.runs {
         guard let intent = run.inlinePresentationIntent else {
-            result[run.range].font = .system(size: 15)
+            result[run.range].font = .system(size: ClaudeTheme.messageSize(size), weight: weight)
             continue
         }
         if intent.contains(.code) {
@@ -518,21 +517,60 @@ private func parseInlineMarkdown(_ content: String) -> AttributedString {
             let isBold = intent.contains(.stronglyEmphasized)
             let isItalic = intent.contains(.emphasized)
             switch (isBold, isItalic) {
-            case (true, true):  result[run.range].font = .system(size: 15, weight: .bold).italic()
-            case (true, false): result[run.range].font = .system(size: 15, weight: .bold)
-            case (false, true): result[run.range].font = .system(size: 15).italic()
-            default:            result[run.range].font = .system(size: 15)
+            case (true, true):  result[run.range].font = .system(size: ClaudeTheme.messageSize(size), weight: .bold).italic()
+            case (true, false): result[run.range].font = .system(size: ClaudeTheme.messageSize(size), weight: .bold)
+            case (false, true): result[run.range].font = .system(size: ClaudeTheme.messageSize(size), weight: weight).italic()
+            default:            result[run.range].font = .system(size: ClaudeTheme.messageSize(size), weight: weight)
             }
         }
     }
-    // Inline code spans: monospace font + background color
+    // The renderer paints each code span behind its monospaced text.
     for range in codeRanges.reversed() {
-        result[range].font = .system(size: 14, design: .monospaced)
+        result[range].font = .system(size: ClaudeTheme.messageSize(size - 1), design: .monospaced)
         result[range].foregroundColor = ClaudeTheme.textPrimary
-        result[range].backgroundColor = ClaudeTheme.surfaceTertiary
         result[range].baselineOffset = 0.5
     }
     return result
+}
+
+/// Keep code in the same selectable text layout as the surrounding sentence.
+struct InlineMarkdownText: View {
+    private struct CodeSpan: TextAttribute {}
+
+    private struct CodeBackground: TextRenderer {
+        let color: Color
+
+        func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+            for line in layout {
+                for run in line where run[CodeSpan.self] != nil {
+                    let bounds = run.typographicBounds.rect.insetBy(dx: -1.5, dy: -0.5)
+                    let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    context.fill(shape.path(in: bounds), with: .color(color))
+                }
+                context.draw(line)
+            }
+        }
+    }
+
+    private let value: AttributedString
+
+    init(_ value: AttributedString) {
+        self.value = value
+    }
+
+    var body: some View {
+        if value.runs.contains(where: { $0.inlinePresentationIntent?.contains(.code) == true }) {
+            let text = value.runs.reduce(Text(verbatim: "")) { result, run in
+                let fragment = Text(AttributedString(value[run.range]))
+                let styled = run.inlinePresentationIntent?.contains(.code) == true
+                    ? fragment.customAttribute(CodeSpan()) : fragment
+                return Text("\(result)\(styled)")
+            }
+            text.textRenderer(CodeBackground(color: ClaudeTheme.surfaceTertiary))
+        } else {
+            Text(value)
+        }
+    }
 }
 
 /// Removes incorrectly included characters (such as backticks) from URLs inside markdown links `[text](url)`
@@ -552,32 +590,16 @@ func sanitizeMarkdownLinkURLs(_ text: String) -> String {
     return result
 }
 
-/// Converts bare URLs not already inside a markdown link into `[url](url)` form
-func autoLinkURLs(_ text: String) -> String {
-    // Leave URLs already inside markdown links untouched
-    // Pattern: match only bare URLs that are not in ](url) or [text](url) form
-    let pattern = #"(?<!\]\()(?<!\()https?://[^\s\)<>\[\]`]+"#
-    guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
-    let range = NSRange(text.startIndex..., in: text)
-    var result = text
-    // Substitute from back to front to prevent index shifting
-    let matches = regex.matches(in: text, range: range).reversed()
-    for match in matches {
-        guard let swiftRange = Range(match.range, in: result) else { continue }
-        let url = String(result[swiftRange])
-        result.replaceSubrange(swiftRange, with: "[\(url)](\(url))")
-    }
-    return result
-}
+private let markdownLinkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
-private enum MarkdownBlock {
+enum MarkdownBlock: Equatable {
     case heading(level: Int, content: String)
     case text(String)
     case codeBlock(language: String, code: String)
-    case unorderedListItem(content: String)
-    case orderedListItem(number: Int, content: String)
+    case unorderedListItem(indent: String, content: String)
+    case orderedListItem(indent: String, number: Int, content: String)
     case blockquote(content: String)
-    case table(headers: [String], rows: [[String]])
+    case table(headers: [String], rows: [[String]], alignments: [TextAlignment])
     case horizontalRule
     case spacer
 }
@@ -588,7 +610,9 @@ private struct BlockquoteView: View {
     let content: AttributedString
 
     var body: some View {
-        Text(content)
+        InlineMarkdownText(content)
+            .lineSpacing(4)
+            .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 13)
@@ -605,62 +629,61 @@ private struct BlockquoteView: View {
 private struct MarkdownTableView: View {
     let headers: [String]
     let rows: [[String]]
+    let alignments: [TextAlignment]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                // Header row
-                GridRow {
-                    ForEach(Array(headers.enumerated()), id: \.offset) { colIndex, header in
-                        cellView(text: header, isHeader: true, colIndex: colIndex)
-                    }
-                }
-                .background(ClaudeTheme.surfaceTertiary)
-
-                // Separator
-                GridRow {
-                    Rectangle()
-                        .fill(ClaudeTheme.border)
-                        .frame(height: 1)
-                        .gridCellColumns(headers.count)
-                }
-
-                // Data rows
-                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
-                    GridRow {
-                        ForEach(Array(headers.indices), id: \.self) { colIndex in
-                            let text = colIndex < row.count ? row[colIndex] : ""
-                            cellView(text: text, isHeader: false, colIndex: colIndex)
-                        }
-                    }
-                    .background(rowIndex % 2 == 0 ? Color.clear : ClaudeTheme.surfaceTertiary.opacity(0.4))
-                }
+        let readableWidth = CGFloat(headers.count) * ClaudeTheme.messageSize(76)
+        ViewThatFits(in: .horizontal) {
+            table.frame(minWidth: readableWidth, idealWidth: readableWidth, maxWidth: .infinity)
+            ScrollView(.horizontal) {
+                table.frame(width: CGFloat(headers.count) * ClaudeTheme.messageSize(114))
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .clipShape(RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall))
-            .overlay(
-                RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall)
-                    .strokeBorder(ClaudeTheme.border, lineWidth: 0.5)
-            )
+        }
+    }
+
+    private var table: some View {
+        VStack(spacing: 0) {
+            tableRow(headers, isHeader: true)
+            Divider()
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                tableRow(row, isHeader: false)
+                if index + 1 < rows.count { Divider().opacity(0.55) }
+            }
         }
         .textSelection(.enabled)
         .padding(.vertical, 4)
     }
 
-    private func cellView(text: String, isHeader: Bool, colIndex: Int) -> some View {
-        Text(parseInlineMarkdown(text))
+    private func tableRow(_ values: [String], isHeader: Bool) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            ForEach(headers.indices, id: \.self) { index in
+                cellView(text: index < values.count ? values[index] : "", isHeader: isHeader, alignment: alignments[index])
+                    .frame(width: index == 0 && usesShortLabelColumn ? ClaudeTheme.messageSize(104) : nil)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private let usesShortLabelColumn: Bool
+
+    init(headers: [String], rows: [[String]], alignments: [TextAlignment]) {
+        self.headers = headers
+        self.rows = rows
+        self.alignments = alignments
+        usesShortLabelColumn = headers.count == 2 && headers[0].count <= 12
+            && rows.allSatisfy { ($0.first?.count ?? 0) <= 12 }
+    }
+
+    private func cellView(text: String, isHeader: Bool, alignment: TextAlignment) -> some View {
+        InlineMarkdownText(parseInlineMarkdown(text, size: 14, weight: isHeader ? .semibold : .regular))
+            .multilineTextAlignment(alignment)
             .font(.system(size: ClaudeTheme.messageSize(14), weight: isHeader ? .semibold : .regular))
             .foregroundStyle(ClaudeTheme.textPrimary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(minWidth: 80, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .overlay(alignment: .leading) {
-                if colIndex > 0 {
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.12))
-                        .frame(width: 0.5)
-                }
-            }
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .lineSpacing(3)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : alignment == .trailing ? .trailing : .center)
     }
 }
 
@@ -694,7 +717,7 @@ struct CodeBlockView: View {
                 .frame(height: 0.5)
 
             // Code content
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal) {
                 Text(SyntaxHighlighter.highlight(code, language: language, fontSize: 14))
                     .textSelection(.enabled)
                     .fixedSize()
@@ -703,9 +726,9 @@ struct CodeBlockView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(ClaudeTheme.codeBackground)
-        .clipShape(RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall))
+        .clipShape(BubbleStyle.cardShape)
         .overlay(
-            RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall)
+            BubbleStyle.cardShape
                 .strokeBorder(ClaudeTheme.border, lineWidth: 0.5)
         )
     }
@@ -717,7 +740,7 @@ struct CodeBlockView: View {
             HStack(spacing: 4) {
                 Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
                     .font(.caption2)
-                Text(isCopied ? String(localized: "Copied", bundle: .module) : String(localized: "Copy", bundle: .module))
+                Text(isCopied ? "Copied" : "Copy", bundle: .module)
                     .font(.caption2)
             }
             .foregroundStyle(isCopied ? ClaudeTheme.statusSuccess : ClaudeTheme.textTertiary)

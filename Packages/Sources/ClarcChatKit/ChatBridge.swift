@@ -15,17 +15,22 @@ public final class ChatBridge {
     /// Key of the session `messages` belongs to, set together with `messages` so views can tell when
     /// the bridge has caught up with a session switch (it lags the window's `currentSessionId`).
     public var sessionKey: String = ""
+    public var pendingQuestions: [ToolCall] = []
     public var isStreaming: Bool = false
     public var isThinking: Bool = false
     public var streamingStartDate: Date?
     public var lastTurnContextUsedPercentage: Double?
+    public var usesCodex = false
     public var modelDisplayName: String = ""
     public var sessionStats: ChatSessionStats = ChatSessionStats()
     public var autoPreviewSettings: AttachmentAutoPreviewSettings = AttachmentAutoPreviewSettings()
 
     // MARK: - Action Handlers (set up by the app target)
 
-    public var sendHandler: (() async -> Void)?
+    public var sendingQueuedStopsResponse = false
+    public var canSendQueuedNow = false
+    public var sendQueuedNowHandler: ((UUID) async -> Void)?
+    public var sendHandler: ((QueuedMessage?) async -> Void)?
     public var cancelStreamingHandler: (() async -> Void)?
     public var sendSlashCommandHandler: ((String) async -> Void)?
     public var runTerminalCommandHandler: ((String) async -> Void)?
@@ -39,8 +44,8 @@ public final class ChatBridge {
 
     // MARK: - Action Methods
 
-    public func send() async {
-        await sendHandler?()
+    public func send(_ queued: QueuedMessage? = nil) async {
+        await sendHandler?(queued)
     }
 
     public func cancelStreaming() async {

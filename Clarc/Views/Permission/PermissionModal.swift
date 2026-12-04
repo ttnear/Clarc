@@ -1,4 +1,5 @@
 import SwiftUI
+import ClarcChatKit
 import ClarcCore
 import Combine
 
@@ -61,6 +62,7 @@ struct PermissionModal: View {
             }
 
             Spacer()
+            ProviderMark(.claude, size: 18)
         }
     }
 

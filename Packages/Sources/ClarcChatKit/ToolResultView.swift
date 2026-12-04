@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import ClarcCore
 
@@ -11,7 +12,7 @@ struct ToolResultView: View {
     /// Lowercased tool name (avoids repeated lowercased() calls)
     private let toolNameLower: String
 
-    init(toolCall: ToolCall, isMessageStreaming: Bool = false) {
+    init(toolCall: ToolCall, isMessageStreaming: Bool = false, compactWorkDetail: Bool = false) {
         self.toolCall = toolCall
         self.isMessageStreaming = isMessageStreaming
         let lower = toolCall.name.lowercased()
@@ -19,7 +20,7 @@ struct ToolResultView: View {
         let isTransient = ToolCategory(toolName: lower).isTransient
         // Edit tool is expanded by default; transient tools are expanded only while running (until result arrives)
         self._isExpanded = State(initialValue:
-            lower == "edit" || lower == "multiedit"
+            toolCall.isError || lower == "imageview" || lower == "imagegeneration" || (!compactWorkDetail && (lower == "edit" || lower == "multiedit"))
             || (isTransient && isMessageStreaming && toolCall.result == nil)
         )
     }
@@ -70,7 +71,7 @@ struct ToolResultView: View {
                                 .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
                                 .foregroundStyle(ClaudeTheme.textPrimary)
                         } else {
-                            Text(toolCall.name)
+                            Text(toolCall.isCodexJavaScriptCall ? (toolCall.input["arguments"]?["title"]?.stringValue ?? toolCall.name) : toolCall.name)
                                 .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
                                 .foregroundStyle(ClaudeTheme.textPrimary)
                         }
@@ -98,23 +99,30 @@ struct ToolResultView: View {
                                 .accessibilityLabel("Interrupted")
                         }
 
-                        if toolCall.result != nil || hasExpandableContent {
+                        if toolCall.hasNonEmptyResult || hasExpandableContent {
                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                                 .font(.caption2)
                                 .foregroundStyle(ClaudeTheme.textTertiary)
                         }
                     }
 
-                    inputSummaryView
-                        .lineLimit(isExpanded ? nil : 1)
+                    if !toolCall.isCodexJavaScriptCall {
+                        inputSummaryView
+                            .lineLimit(isExpanded ? nil : 1)
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(!toolCall.hasNonEmptyResult && !hasExpandableContent)
 
             // Expanded detail
             if isExpanded {
-                if isEditTool, let oldStr = toolCall.input["old_string"]?.stringValue,
+                if isImageTool, !toolCall.isError, toolCall.input["failure"]?.objectValue == nil {
+                    ClaudeThemeDivider()
+                    ToolImagePreview(url: imageURL)
+                        .id(imageURL)
+                } else if !toolCall.isError, isEditTool, let oldStr = toolCall.input["old_string"]?.stringValue,
                    let newStr = toolCall.input["new_string"]?.stringValue {
                     ClaudeThemeDivider()
                     editDiffView(oldString: oldStr, newString: newStr)
@@ -135,18 +143,28 @@ struct ToolResultView: View {
         .bubbleStyle(toolCall.isError ? .toolError : .tool)
         .onChange(of: toolCall.result) { _, newResult in
             guard ToolCategory(toolName: toolNameLower).isTransient, newResult != nil else { return }
-            isExpanded = false
+            isExpanded = toolCall.isError
         }
     }
 
     // MARK: - Edit Diff
+
+    private var isImageTool: Bool { toolNameLower == "imageview" || toolNameLower == "imagegeneration" }
+
+    private var imageURL: URL? {
+        guard let path = toolCall.input[toolNameLower == "imagegeneration" ? "savedPath" : "path"]?.stringValue, !path.isEmpty else { return nil }
+        let expanded = (path as NSString).expandingTildeInPath
+        if expanded.hasPrefix("/") { return URL(fileURLWithPath: expanded) }
+        guard let project = windowState.selectedProject else { return nil }
+        return URL(fileURLWithPath: project.path, isDirectory: true).appendingPathComponent(expanded)
+    }
 
     private var isEditTool: Bool {
         toolNameLower == "edit" || toolNameLower == "multiedit" || toolNameLower == "multi_edit"
     }
 
     private var hasExpandableContent: Bool {
-        isEditTool && toolCall.input["old_string"]?.stringValue != nil
+        isImageTool || isEditTool && toolCall.input["old_string"]?.stringValue != nil
             && toolCall.input["new_string"]?.stringValue != nil
     }
 
@@ -228,6 +246,7 @@ struct ToolResultView: View {
 
     private var sfSymbol: String {
         switch toolNameLower {
+        case "imageview", "imagegeneration": return "photo"
         case "agent":      return "cpu"
         case "read":       return "doc.text"
         case "grep":       return "magnifyingglass"
@@ -300,63 +319,113 @@ struct ToolResultView: View {
                 }
             }
         } else {
-            Text(inputSummary)
+            inputSummary
                 .font(.system(size: ClaudeTheme.messageSize(12)))
                 .foregroundStyle(ClaudeTheme.textSecondary)
         }
     }
 
-    private var inputSummary: String {
+    private var inputSummary: Text {
+        if isImageTool, let url = imageURL { return Text(verbatim: url.lastPathComponent) }
         if toolNameLower == "agent" {
             if let desc = toolCall.input["description"]?.stringValue {
-                return desc
+                return Text(verbatim: desc)
             }
             if let prompt = toolCall.input["prompt"]?.stringValue {
                 let truncated = prompt.count > 60 ? String(prompt.prefix(60)) + "..." : prompt
-                return truncated
+                return Text(verbatim: truncated)
             }
             return toolDescriptionPrefix
         }
 
         if toolNameLower == "skill" {
             if let name = toolCall.input["skill"]?.stringValue {
-                return "\(toolDescriptionPrefix) — \(name)"
+                return Text("\(toolDescriptionPrefix) — \(name)")
             }
             return toolDescriptionPrefix
         }
 
         if let filePath = toolCall.input["file_path"]?.stringValue {
             let fileName = URL(fileURLWithPath: filePath).lastPathComponent
-            return "\(toolDescriptionPrefix) — \(fileName)"
+            return Text("\(toolDescriptionPrefix) — \(fileName)")
         }
         if let command = toolCall.input["command"]?.stringValue {
-            return "\(toolDescriptionPrefix) — \(command.count > 50 ? String(command.prefix(50)) + "..." : command)"
+            return Text("\(toolDescriptionPrefix) — \(command.count > 50 ? String(command.prefix(50)) + "..." : command)")
         }
         if let pattern = toolCall.input["pattern"]?.stringValue {
-            return "\(toolDescriptionPrefix) — '\(pattern)'"
+            return Text("\(toolDescriptionPrefix) — '\(pattern)'")
         }
         if let path = toolCall.input["path"]?.stringValue {
             let fileName = URL(fileURLWithPath: path).lastPathComponent
-            return "\(toolDescriptionPrefix) — \(fileName)"
+            return Text("\(toolDescriptionPrefix) — \(fileName)")
         }
 
         return toolDescriptionPrefix
     }
 
-    private var toolDescriptionPrefix: String {
+    private var toolDescriptionPrefix: Text {
         switch toolNameLower {
-        case "read": "Read file"
-        case "edit": "Edit file"
-        case "write": "Create new file"
-        case "bash": "Run command"
-        case "glob": "Find files"
-        case "grep": "Search in code"
-        case "multiedit": "Edit multiple locations"
-        case "notebookedit": "Edit notebook"
-        case "agent": "Subagent"
-        case "skill": "Skill"
-        case InteractiveTerminalState.toolName: "Interactive terminal"
-        default: toolCall.name
+        case "read": Text("Read file", bundle: .module)
+        case "edit": Text("Edit file", bundle: .module)
+        case "write": Text("Create new file", bundle: .module)
+        case "bash": Text("Run command", bundle: .module)
+        case "glob": Text("Find files", bundle: .module)
+        case "grep": Text("Search in code", bundle: .module)
+        case "multiedit": Text("Edit multiple locations", bundle: .module)
+        case "notebookedit": Text("Edit notebook", bundle: .module)
+        case "agent": Text("Subagent", bundle: .module)
+        case "skill": Text("Skill", bundle: .module)
+        case InteractiveTerminalState.toolName: Text("Interactive terminal", bundle: .module)
+        default: Text(verbatim: toolCall.name)
+        }
+    }
+}
+
+private struct ToolImagePreview: View {
+    let url: URL?
+    @State private var image: CGImage?
+    @State private var finished = false
+
+    var body: some View {
+        Group {
+            if let image, let url {
+                Link(destination: url) {
+                    Image(image, scale: 1, label: Text(verbatim: url.lastPathComponent))
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusMedium))
+                        .frame(maxHeight: 360)
+                }
+                .buttonStyle(.plain)
+                .help(Text(verbatim: url.path))
+            } else if finished {
+                Label {
+                    Text("Image unavailable", bundle: .module)
+                } icon: {
+                    Image(systemName: "photo")
+                }
+                .foregroundStyle(ClaudeTheme.textSecondary)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task {
+            if let url {
+                let thumbnail = await Task.detached(priority: .utility) {
+                    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil as CGImage? }
+                    let options: [CFString: Any] = [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 1600,
+                        kCGImageSourceShouldCacheImmediately: true
+                    ]
+                    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+                }.value
+                guard !Task.isCancelled else { return }
+                image = thumbnail
+            }
+            finished = true
         }
     }
 }

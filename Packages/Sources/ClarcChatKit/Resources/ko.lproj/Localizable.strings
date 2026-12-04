@@ -257,4 +257,28 @@
 
 // MARK: - AskUserQuestionView
 "Question" = "질문";
+"Select response speed" = "응답 속도 선택";
 
+"Scroll to latest message" = "최신 메시지로 이동";
+
+"Image unavailable" = "이미지를 불러올 수 없습니다";
+
+"Answer could not be sent. Try again." = "답변을 보내지 못했습니다. 다시 시도해 주세요.";
+
+"Submit" = "제출";
+
+"Thinking details" = "생각 과정";
+
+"Thinking…" = "생각하는 중…";
+
+"Thought for %@" = "생각한 시간 %@";
+
+"Encrypted thought (redacted)" = "비공개 생각 과정";
+
+"Worked for %@" = "%@ 작업함";
+"Work details" = "작업함";
+"File operations (%lld)" = "파일 조회·검색 %lld회";
+"Commands (%lld)" = "명령 %lld개 실행함";
+
+"Send now" = "지금 보내기";
+"Stop response and send now" = "응답을 중단하고 지금 보내기";

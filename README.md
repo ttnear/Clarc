@@ -2,7 +2,7 @@
 
 **The terminal was for the few. Clarc is for everyone.**
 
-Clarc is a lightweight native macOS desktop client for Claude Code. It brings the CLI agent workflow into a project-centric GUI with streaming chat, repository switching, file browsing, Git status, permissions, terminal access, and per-project notes.
+Clarc is a lightweight native macOS desktop client for Claude Code and OpenAI Codex. It brings the CLI agent workflow into a project-centric GUI with streaming chat, repository switching, file browsing, Git status, permissions, terminal access, and per-project notes.
 
 ![Platform](https://img.shields.io/badge/platform-macOS%2015.0%2B-blue)
 ![Swift](https://img.shields.io/badge/Swift-6.x-orange)
@@ -10,6 +10,12 @@ Clarc is a lightweight native macOS desktop client for Claude Code. It brings th
 ![License](https://img.shields.io/badge/license-Apache%202.0-green)
 
 ---
+
+## Using Codex
+
+Sign in with `codex login`, then choose **Codex (Default)** or an account model in the chat toolbar. Clarc remembers the selection for new chats in that project. Selecting a different provider starts a separate conversation and keeps the original in history. The default model for all projects can also be set in Settings.
+
+Codex chats use the installed CLI’s app-server for streaming, tool approvals, image attachments and thread resumption. Type `/codex` to open the interactive CLI in the project, or resume the current Codex thread there. Codex reports its account limits.
 
 ## Screenshots
 
@@ -72,7 +78,6 @@ Same engine, no terminal required.
 | **Git Status** | Sidebar Git status summary with changed-file counts, branch display, and local/remote branch switching. |
 | **GitHub Integration** | OAuth device flow, Keychain token storage, SSH key management, repository browsing, and cloning. |
 | **Memo Panel** | Per-project rich-text memo pad with headings, lists, checkboxes, links, and persistent storage. |
-| **Skill Marketplace** | Browse and install official Anthropic plugins, refreshed with a 5-minute cache. |
 | **Themes and Font Controls** | Six accent themes plus independent font size controls for the interface and message area. |
 | **Focus Mode** | Optional focused chat layout that can be enabled from Settings. |
 | **Notifications** | Optional system notifications with response previews while Clarc is in the background. |

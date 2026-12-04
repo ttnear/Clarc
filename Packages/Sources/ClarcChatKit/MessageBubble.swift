@@ -3,6 +3,7 @@ import AppKit
 import ClarcCore
 
 struct MessageBubble: View {
+    @Environment(\.locale) private var locale
     @Environment(ChatBridge.self) private var chatBridge
     let message: ChatMessage
     @State private var isCopied = false
@@ -11,8 +12,15 @@ struct MessageBubble: View {
     @State private var editText = ""
     @FocusState private var isEditFocused: Bool
     @State private var isLongTextExpanded = false
-    @State private var hoveredBlockId: String? = nil
     @State private var isHoveringUserBubble = false
+
+    @State private var hoveredResponseBlock: String?
+    @FocusState private var focusedAction: ResponseAction?
+
+    private enum ResponseAction: Hashable {
+        case copy(String)
+        case fork(String)
+    }
 
     /// Threshold (character count) for collapsing long text
     private static let longTextThreshold = 500
@@ -41,27 +49,9 @@ struct MessageBubble: View {
                     errorBubble
                 } else {
                     // Assistant message: render blocks in order
-                    let hidden = message.isStreaming ? [] : message.blocks.compactMap(\.toolCall).filter { isTransientTool($0) && $0.hasNonEmptyResult }
-                    // Filter to only renderable blocks — exclude hidden transient tool blocks from ForEach
-                    // to prevent zero-height TupleViews from introducing VStack spacing.
-                    // Adjacent text blocks made contiguous by hidden tools are merged into a single bubble
-                    // (so continuous text Claude sent across turns due to tool_use appears as one bubble)
-                    let visibleBlocks = Self.mergeAdjacentTextBlocks(
-                        in: message.blocks.filter { block in
-                            if let text = block.text { return !text.isEmpty }
-                            if let toolCall = block.toolCall {
-                                if message.isStreaming { return true }
-                                if isTransientTool(toolCall) { return false }
-                                // Agent/Edit/Write tools are always shown even without a result
-                                // Agent/Edit/Write/AskUserQuestion are always shown even without a result
-                                if toolCall.isKeepAlways { return true }
-                                // Other non-transient tools: only show when there is a result or error (prevents empty tool bubbles)
-                                return toolCall.result != nil || toolCall.isError
-                            }
-                            if block.isThinking { return true }
-                            return false
-                        }
-                    )
+                    let presentation = presentedBlocks
+                    let hidden = presentation.hidden
+                    let visibleBlocks = presentation.visible
 
                     // Hidden tool summary — shown before text (reflects tool execution → text response order)
                     if !hidden.isEmpty {
@@ -70,7 +60,7 @@ struct MessageBubble: View {
 
                     ForEach(visibleBlocks) { block in
                         if let text = block.text, !text.isEmpty {
-                            assistantTextBubble(text: text, blockId: block.id, hasHiddenTools: !hidden.isEmpty)
+                            assistantTextBubble(text: text, blockId: block.id)
                         }
                         if let toolCall = block.toolCall {
                             if toolCall.name == "AskUserQuestion" {
@@ -82,7 +72,7 @@ struct MessageBubble: View {
                         if block.isThinking {
                             ThinkingBlockView(
                                 block: block,
-                                isMessageStreaming: message.isStreaming
+                                isMessageStreaming: message.isStreaming && message.blocks.last?.id == block.id
                             )
                         }
                     }
@@ -97,16 +87,14 @@ struct MessageBubble: View {
                                 .font(.system(size: ClaudeTheme.messageSize(11)))
                                 .foregroundStyle(ClaudeTheme.statusSuccess)
                         }
-                        Text(duration.formattedDuration)
+                        Text(duration.formattedDuration(locale: locale))
                             .font(.system(size: ClaudeTheme.messageSize(11), design: .monospaced))
                             .foregroundStyle(ClaudeTheme.textTertiary)
                     }
                 }
             }
 
-            if message.role == .assistant {
-                Spacer(minLength: 40)
-            }
+
         }
     }
 
@@ -117,7 +105,7 @@ struct MessageBubble: View {
             Image(systemName: "arrow.trianglehead.2.clockwise")
                 .font(.system(size: ClaudeTheme.messageSize(12), weight: .medium))
                 .foregroundStyle(ClaudeTheme.textTertiary)
-            Text(message.content)
+            Text("Previous conversation has been compacted", bundle: .main)
                 .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
                 .foregroundStyle(ClaudeTheme.textTertiary)
         }
@@ -125,11 +113,11 @@ struct MessageBubble: View {
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
         .background(
-            RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall)
+            BubbleStyle.cardShape
                 .fill(ClaudeTheme.surfacePrimary)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall)
+            BubbleStyle.cardShape
                 .strokeBorder(ClaudeTheme.border, lineWidth: BubbleStyle.borderWidth)
         )
     }
@@ -162,9 +150,9 @@ struct MessageBubble: View {
                     .focused($isEditFocused)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 14)
-                    .background(ClaudeTheme.userBubble, in: bubbleShape)
+                    .background(ClaudeTheme.userBubble, in: BubbleStyle.userShape)
                     .overlay(
-                        bubbleShape
+                        BubbleStyle.userShape
                             .strokeBorder(ClaudeTheme.accent, lineWidth: 1.5)
                     )
                     .onKeyPress(.return, phases: .down) { keyPress in
@@ -243,55 +231,55 @@ struct MessageBubble: View {
 
     // MARK: - Assistant Text Bubble
 
-    private func assistantTextBubble(text: String, blockId: String, hasHiddenTools: Bool = false) -> some View {
-        // Raw-text (un-rendered) streaming + cursor applies ONLY while this text block is
-        // the genuinely last block still receiving deltas. The moment any block (a tool
-        // such as AskUserQuestion, a thinking block, or another text block) follows it, the
-        // text is settled and switches to full markdown — so e.g. a table sitting above an
-        // AskUserQuestion prompt renders immediately instead of staying as raw source.
+    private func assistantTextBubble(text: String, blockId: String) -> some View {
         let isStreamingTail = message.isStreaming && message.blocks.last?.id == blockId
 
-        return HStack(alignment: .bottom, spacing: 0) {
-            if isStreamingTail {
-                Text(text)
-                    .font(.system(size: ClaudeTheme.messageSize(15)))
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                MarkdownContentView(text: text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        let showsActions = hoveredResponseBlock == blockId
+            || focusedAction == .copy(blockId) || focusedAction == .fork(blockId)
+
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .bottom, spacing: 0) {
+                if isStreamingTail {
+                    StreamingMarkdownView(text: text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    MarkdownContentView(text: text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if isStreamingTail {
+                    Text("|")
+                        .font(.system(size: ClaudeTheme.messageSize(15), weight: .light))
+                        .foregroundStyle(ClaudeTheme.accent)
+                        .opacity(cursorVisible ? 1 : 0)
+                        .animation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true), value: cursorVisible)
+                        .onAppear { cursorVisible = false }
+                }
             }
-            if isStreamingTail {
-                Text("|")
-                    .font(.system(size: ClaudeTheme.messageSize(15), weight: .light))
-                    .foregroundStyle(ClaudeTheme.accent)
-                    .opacity(cursorVisible ? 1 : 0)
-                    .animation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true), value: cursorVisible)
-                    .onAppear { cursorVisible = false }
-            }
-        }
-        .foregroundStyle(ClaudeTheme.textPrimary)
-        .bubbleStyle(.assistant)
-        .overlay(alignment: .bottomTrailing) {
-            if hoveredBlockId == blockId && !message.isStreaming {
+            .foregroundStyle(ClaudeTheme.textPrimary)
+            if !message.isStreaming {
                 HStack(spacing: 4) {
-                    copyButton(for: text)
-                    forkButton()
-                }
-                .padding(6)
-                .transition(.opacity.animation(.easeInOut(duration: 0.15)))
-            }
-        }
-        .onHover { hoveredBlockId = $0 ? blockId : nil }
-        .onTapGesture {
-            if hasHiddenTools {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showTransientTools.toggle()
+                    ProviderMark(message.responseProvider ?? ChatProvider(usesCodex: chatBridge.usesCodex), size: ClaudeTheme.messageSize(13))
+                        .padding(.trailing, 3)
+                    HStack(spacing: 2) {
+                        copyButton(for: text)
+                            .focused($focusedAction, equals: .copy(blockId))
+                        forkButton()
+                            .focused($focusedAction, equals: .fork(blockId))
+                    }
+                    .opacity(showsActions ? 1 : 0)
+                    .allowsHitTesting(showsActions)
                 }
             }
         }
-        .accessibilityLabel("Assistant: \(text)")
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside {
+                hoveredResponseBlock = blockId
+            } else if hoveredResponseBlock == blockId {
+                hoveredResponseBlock = nil
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: - Copy Button
@@ -305,13 +293,11 @@ struct MessageBubble: View {
                 .font(.system(size: ClaudeTheme.messageSize(11), weight: .medium))
                 .foregroundStyle(ClaudeTheme.textSecondary)
                 .frame(width: 26, height: 26)
-                .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(ClaudeTheme.border, lineWidth: 0.5)
-                )
+                .contentShape(RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text("Copy", bundle: .module))
+        .help(Text("Copy", bundle: .module))
     }
 
     @ViewBuilder
@@ -323,13 +309,10 @@ struct MessageBubble: View {
                 .font(.system(size: ClaudeTheme.messageSize(11), weight: .medium))
                 .foregroundStyle(ClaudeTheme.textSecondary)
                 .frame(width: 26, height: 26)
-                .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(ClaudeTheme.border, lineWidth: 0.5)
-                )
+                .contentShape(RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text("Fork from here", bundle: .module))
         .help(String(localized: "Fork from here", bundle: .module))
     }
 
@@ -352,35 +335,30 @@ struct MessageBubble: View {
 
     // MARK: - Transient Tool Helpers
 
-    /// Read, Grep, Glob, Bash etc. are collapsed into a summary after streaming completes
-    private func isTransientTool(_ toolCall: ToolCall) -> Bool {
-        let cat = ToolCategory(toolName: toolCall.name)
-        return cat == .readOnly || cat == .execution
-    }
-
-    /// Merges adjacent text blocks made contiguous by hidden transient tools.
-    /// Displays continuous text Claude split across turns due to tool_use as a single bubble.
-    ///
-    /// Join rule: respects original trailing/leading whitespace; adds a single space only when
-    /// neither side has whitespace. Forced paragraph breaks would split bullets mid-list,
-    /// so they are avoided — even text following a complete sentence joins naturally with a single space.
-    private static func mergeAdjacentTextBlocks(in blocks: [MessageBlock]) -> [MessageBlock] {
-        var result: [MessageBlock] = []
-        for block in blocks {
-            if block.isText,
-               let lastIdx = result.indices.last,
-               result[lastIdx].isText {
-                let prev = result[lastIdx].text ?? ""
-                let curr = block.text ?? ""
-                let needsSpace = !(prev.last?.isWhitespace ?? true) && !(curr.first?.isWhitespace ?? true)
-                let joined = needsSpace ? prev + " " + curr : prev + curr
-                // Preserve original block id to ensure ForEach diff stability
-                result[lastIdx] = .text(joined, id: result[lastIdx].id)
-            } else {
-                result.append(block)
+    private var presentedBlocks: (visible: [MessageBlock], hidden: [ToolCall]) {
+        var visible: [MessageBlock] = []
+        var hidden: [ToolCall] = []
+        for block in message.blocks {
+            if let tool = block.toolCall {
+                if tool.isCodexJavaScriptCall && !tool.isError && tool.result != nil {
+                    hidden.append(tool)
+                    continue
+                }
+                if !message.isStreaming {
+                    if !tool.isError && ToolCategory(toolName: tool.name).isTransient {
+                        if tool.hasNonEmptyResult { hidden.append(tool) }
+                        continue
+                    }
+                    if !tool.isKeepAlways && tool.result == nil && !tool.isError { continue }
+                }
+            } else if let text = block.text {
+                if text.allSatisfy(\.isWhitespace) || ((message.responseProvider.map { $0 == .openAI } ?? chatBridge.usesCodex) && CodexResponsePresentation.isBrowserCompletion(text)) { continue }
+            } else if !block.isThinking {
+                continue
             }
+            visible.append(block)
         }
-        return result
+        return (visible, hidden)
     }
 
     @State private var showTransientTools = false
@@ -413,24 +391,6 @@ struct MessageBubble: View {
                     ToolResultView(toolCall: toolCall, isMessageStreaming: false)
                 }
             }
-        }
-    }
-
-    private var bubbleShape: UnevenRoundedRectangle {
-        if message.role == .user {
-            return UnevenRoundedRectangle(
-                topLeadingRadius: ClaudeTheme.cornerRadiusLarge,
-                bottomLeadingRadius: ClaudeTheme.cornerRadiusLarge,
-                bottomTrailingRadius: 4,
-                topTrailingRadius: ClaudeTheme.cornerRadiusLarge
-            )
-        } else {
-            return UnevenRoundedRectangle(
-                topLeadingRadius: ClaudeTheme.cornerRadiusLarge,
-                bottomLeadingRadius: 4,
-                bottomTrailingRadius: ClaudeTheme.cornerRadiusLarge,
-                topTrailingRadius: ClaudeTheme.cornerRadiusLarge
-            )
         }
     }
 
@@ -468,14 +428,4 @@ struct MessageBubble: View {
             }
         }
     }
-
-    /// Converts bare URLs to clickable links (without full markdown rendering)
-    private func linkifiedAttributedString(_ text: String) -> AttributedString {
-        let autoLinked = autoLinkURLs(text)
-        return (try? AttributedString(
-            markdown: autoLinked,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        )) ?? AttributedString(text)
-    }
 }
-

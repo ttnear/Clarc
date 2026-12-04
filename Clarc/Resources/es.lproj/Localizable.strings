@@ -18,7 +18,6 @@
 "Images" = "Imágenes";
 "Long text (200+ characters)" = "Texto largo (más de 200 caracteres)";
 "Shortcuts" = "Atajos";
-"Browse and manage Claude Code skills" = "Explora y gestiona las skills de Claude Code";
 "Default Model" = "Modelo predeterminado";
 "Used for new sessions. You can override the model per session from the toolbar." = "Se usa en las sesiones nuevas. Puedes cambiar el modelo por sesión desde la barra de herramientas.";
 "Default Permission Mode" = "Modo de permisos predeterminado";
@@ -50,7 +49,6 @@
 "Manage Slash Commands" = "Gestionar comandos de barra";
 "Manage Shortcuts" = "Gestionar atajos";
 "Claude Code Terminal" = "Terminal de Claude Code";
-"Skill Marketplace" = "Mercado de skills";
 "Change Theme" = "Cambiar tema";
 "User Guide" = "Guía de usuario";
 "Claude Code" = "Claude Code";
@@ -60,25 +58,11 @@
 "Select Effort Level" = "Seleccionar nivel de esfuerzo";
 "↑↓ Select  ↵ Confirm  esc Cancel" = "↑↓ Seleccionar  ↵ Confirmar  esc Cancelar";
 
-// MARK: - SkillMarketView
+// Shared controls
 "Refresh" = "Actualizar";
 "Close" = "Cerrar";
-"Search skills..." = "Buscar skills...";
-"All" = "Todas";
-"Installed" = "Instaladas";
-"Loading catalog..." = "Cargando catálogo...";
 "No results found" = "No se encontraron resultados";
-"Installing..." = "Instalando...";
-"Failed" = "Error";
-"Back" = "Atrás";
-"Author" = "Autor";
-"Market" = "Mercado";
-"Category" = "Categoría";
-"Homepage" = "Página de inicio";
-"Install Command" = "Comando de instalación";
 "Remove" = "Eliminar";
-"Retry" = "Reintentar";
-"Install" = "Instalar";
 
 // MARK: - GitHubSheet / GitHubRepoListView
 "GitHub" = "GitHub";
@@ -229,7 +213,7 @@
 "effort.desc.medium" = "Reduce el uso de tokens en trabajos sensibles al costo que pueden sacrificar algo de inteligencia.";
 "effort.desc.high" = "Equilibra el uso de tokens y la inteligencia. Valor predeterminado en la mayoría de los modelos actuales.";
 "effort.desc.xhigh" = "Razonamiento más profundo con mayor consumo de tokens. Valor predeterminado en Opus 4.7.";
-"effort.desc.max" = "El razonamiento más profundo sin límite de tokens. Solo para la sesión actual. Ideal para tareas exigentes y complejas.";
+"effort.desc.max" = "Usa el nivel más alto de razonamiento para tareas complejas.";
 
 // MARK: - AppState
 "Previous conversation has been compacted" = "La conversación anterior se ha compactado";
@@ -393,14 +377,6 @@
 "Public repository" = "Repositorio público";
 "Already added to Clarc" = "Ya añadido a Clarc";
 
-// Skill Marketplace
-"Click the brain icon (🧠) in the toolbar to browse the MCP plugin catalog published on Anthropic's GitHub. Plugins can be filtered by category or searched by name, description, or author." = "Haz clic en el icono de cerebro (🧠) de la barra de herramientas para explorar el catálogo de complementos MCP publicado en el GitHub de Anthropic. Los complementos se pueden filtrar por categoría o buscar por nombre, descripción o autor.";
-"Installing Plugins" = "Instalar complementos";
-"Click a plugin to view its details, then press Install. An interactive terminal popup opens and runs the install command automatically." = "Haz clic en un complemento para ver sus detalles y luego pulsa Instalar. Se abre un menú emergente de terminal interactivo que ejecuta el comando de instalación automáticamente.";
-"Not installed" = "No instalado";
-"Installing…" = "Instalando…";
-"The catalog refreshes automatically every 5 minutes." = "El catálogo se actualiza automáticamente cada 5 minutos.";
-
 // Status Line
 "What is the Status Line?" = "¿Qué es la barra de estado?";
 "A fixed information bar at the bottom of the chat area. It shows the current project path, model, rate limit usage, context window usage, and total response time at a glance." = "Una barra de información fija en la parte inferior del área de chat. Muestra de un vistazo la ruta del proyecto actual, el modelo, el uso del límite de tasa, el uso de la ventana de contexto y el tiempo total de respuesta.";
@@ -536,3 +512,31 @@
 "Bottom" = "Abajo";
 "Show memo and terminal together" = "Mostrar nota y terminal juntos";
 "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left)." = "Divide el panel en dos. A la derecha se apilan (nota arriba); abajo se colocan lado a lado (nota a la izquierda).";
+"Speed" = "Velocidad";
+"Default Speed" = "Velocidad predeterminada";
+"Standard" = "Estándar";
+"Extra High" = "Muy alto";
+"No speed options available for this model." = "Este modelo no ofrece opciones de velocidad.";
+
+"Claude Defaults" = "Valores predeterminados de Claude";
+
+"Codex Defaults" = "Valores predeterminados de Codex";
+
+"Search history" = "Buscar en el historial";
+"Clear search" = "Borrar búsqueda";
+"No matching sessions" = "No hay sesiones coincidentes";
+"Copy Session ID" = "Copiar ID de sesión";
+
+"Discard changes?" = "¿Descartar los cambios?";
+
+"Discard" = "Descartar";
+
+"Save" = "Guardar";
+
+"This conversation is in use. Try again when the other response has stopped." = "Hay otra respuesta en curso en esta conversación. Vuelve a enviar el mensaje cuando se detenga.";
+"Update Codex CLI" = "Actualizar Codex CLI";
+"Update check complete." = "Comprobación de actualización completada.";
+"Could not read the Codex CLI version." = "No se pudo leer la versión de Codex CLI.";
+"Codex CLI command failed." = "Falló el comando de Codex CLI.";
+"Update Claude Code" = "Actualizar Claude Code";
+"Claude Code command failed." = "Falló el comando de Claude Code.";

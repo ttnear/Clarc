@@ -64,6 +64,10 @@ public final class WindowState {
 
     public var inputText = ""
     public var attachments: [Attachment] = []
+    public var draftKey: String {
+        currentSessionId ?? selectedProject.map { "new-" + $0.id.uuidString } ?? newSessionKey
+    }
+    public var draftAttachments: [String: [Attachment]] = [:]
     public var draftTexts: [String: String] = [:]
     public var draftQueues: [String: [QueuedMessage]] = [:]
 
@@ -91,8 +95,8 @@ public final class WindowState {
     // MARK: - AskUserQuestion Response Handler
 
     /// Invoked by chat UI when the user answers an `AskUserQuestion` tool prompt.
-    /// Parameters: (toolUseId, optionLabel). Set by `AppState` at window init.
-    public var answerQuestionHandler: (@MainActor @Sendable (String, String) -> Void)?
+    /// Answers are keyed by question text. Returns true when the pending hook accepts them.
+    public var answerQuestionHandler: (@MainActor @Sendable (String, [String: String]) async -> Bool)?
 
     // MARK: - UI State
 
@@ -101,7 +105,6 @@ public final class WindowState {
     public var inspectorTab: InspectorTab = .memo
     public var inspectorFile: PreviewFile?
     public var diffFile: PreviewFile?
-    public var showMarketplace = false
     public var showModelPicker = false
     public var showEffortPicker = false
     /// Per-session model override. When set, this model is used instead of the global default.

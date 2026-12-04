@@ -33,13 +33,13 @@ struct ProjectWindowView: View {
         }
         .sheet(item: Bindable(windowState).inspectorFile) { file in
             FileInspectorView(filePath: file.path, fileName: file.name)
-                .frame(minWidth: 1000, idealWidth: 1400, maxWidth: 1920,
-                       minHeight: 600, idealHeight: 1000, maxHeight: 1200)
+                .frame(minWidth: 580, idealWidth: 960, maxWidth: 1920,
+                       minHeight: 360, idealHeight: 640, maxHeight: 1200)
         }
         .sheet(item: Bindable(windowState).diffFile) { file in
             FileDiffView(filePath: file.path, fileName: file.name, editHunks: file.editHunks)
-                .frame(minWidth: 1000, idealWidth: 1400, maxWidth: 1920,
-                       minHeight: 600, idealHeight: 1000, maxHeight: 1200)
+                .frame(minWidth: 580, idealWidth: 960, maxWidth: 1920,
+                       minHeight: 360, idealHeight: 640, maxHeight: 1200)
         }
         .alert("Error", isPresented: Bindable(windowState).showError) {
             Button("OK", role: .cancel) {}
@@ -108,39 +108,12 @@ struct ProjectWindowView: View {
         .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 360)
     }
 
-    // MARK: - Chat Toolbar Area
-
-    private var chatToolbarArea: some View {
-        HStack(spacing: 12) {
-            if let project = windowState.selectedProject {
-                HStack(spacing: 5) {
-                    Image(systemName: "folder.fill")
-                        .font(.system(size: ClaudeTheme.size(11)))
-                    Text(project.name)
-                        .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(ClaudeTheme.textOnAccent)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(ClaudeTheme.accent, in: RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall))
-            }
-
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(ClaudeTheme.surfaceElevated)
-    }
-
     // MARK: - Detail
 
     @AppStorage("inspectorBottomHeight") private var bottomInspectorHeight: Double = 280
 
     private var chatCore: some View {
         VStack(spacing: 0) {
-            chatToolbarArea
-            ClaudeThemeDivider()
             ChatView {
                 ChatToolbarControls(placement: .composer)
             }

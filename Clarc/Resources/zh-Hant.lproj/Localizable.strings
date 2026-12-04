@@ -18,7 +18,6 @@
 "Images" = "圖片";
 "Long text (200+ characters)" = "長文字（200 字元以上）";
 "Shortcuts" = "快捷按鈕";
-"Browse and manage Claude Code skills" = "瀏覽並管理 Claude Code 技能";
 "Default Model" = "預設模型";
 "Used for new sessions. You can override the model per session from the toolbar." = "用於新會話。你可以在工具列中按會話單獨變更模型。";
 "Default Permission Mode" = "預設權限模式";
@@ -50,7 +49,6 @@
 "Manage Slash Commands" = "管理斜線指令";
 "Manage Shortcuts" = "管理快捷按鈕";
 "Claude Code Terminal" = "Claude Code 終端機";
-"Skill Marketplace" = "技能市集";
 "Change Theme" = "變更主題";
 "User Guide" = "使用指南";
 "Claude Code" = "Claude Code";
@@ -60,25 +58,11 @@
 "Select Effort Level" = "選擇工作量等級";
 "↑↓ Select  ↵ Confirm  esc Cancel" = "↑↓ 選擇  ↵ 確認  esc 取消";
 
-// MARK: - SkillMarketView
+// Shared controls
 "Refresh" = "重新整理";
 "Close" = "關閉";
-"Search skills..." = "搜尋技能...";
-"All" = "全部";
-"Installed" = "已安裝";
-"Loading catalog..." = "正在載入目錄...";
 "No results found" = "找不到結果";
-"Installing..." = "正在安裝...";
-"Failed" = "失敗";
-"Back" = "返回";
-"Author" = "作者";
-"Market" = "市集";
-"Category" = "類別";
-"Homepage" = "首頁";
-"Install Command" = "安裝指令";
 "Remove" = "移除";
-"Retry" = "重試";
-"Install" = "安裝";
 
 // MARK: - GitHubSheet / GitHubRepoListView
 "GitHub" = "GitHub";
@@ -229,7 +213,7 @@
 "effort.desc.medium" = "適合在願意犧牲部分準確度的情況下降低 token 成本。";
 "effort.desc.high" = "在 token 用量與智慧水準之間取得平衡。是大多數最新模型的預設值。";
 "effort.desc.xhigh" = "以更高的 token 消耗提供更深入的推理。是 Opus 4.7 的預設值。";
-"effort.desc.max" = "在無 token 限制下提供最深入的推理。僅對目前會話生效。適合複雜、棘手的任務。";
+"effort.desc.max" = "對複雜任務使用最高推理層級。";
 
 // MARK: - AppState
 "Previous conversation has been compacted" = "之前的對話已被壓縮";
@@ -393,14 +377,6 @@
 "Public repository" = "公開儲存庫";
 "Already added to Clarc" = "已新增到 Clarc";
 
-// Skill Marketplace
-"Click the brain icon (🧠) in the toolbar to browse the MCP plugin catalog published on Anthropic's GitHub. Plugins can be filtered by category or searched by name, description, or author." = "點擊工具列中的大腦圖示 (🧠) 可瀏覽發佈在 Anthropic GitHub 上的 MCP 外掛目錄。可按類別篩選外掛，或按名稱、描述或作者搜尋。";
-"Installing Plugins" = "安裝外掛";
-"Click a plugin to view its details, then press Install. An interactive terminal popup opens and runs the install command automatically." = "點擊外掛檢視其詳情，然後按下安裝。互動式終端機視窗會開啟並自動執行安裝指令。";
-"Not installed" = "未安裝";
-"Installing…" = "正在安裝…";
-"The catalog refreshes automatically every 5 minutes." = "目錄每 5 分鐘自動重新整理一次。";
-
 // Status Line
 "What is the Status Line?" = "什麼是狀態列？";
 "A fixed information bar at the bottom of the chat area. It shows the current project path, model, rate limit usage, context window usage, and total response time at a glance." = "固定在對話區域底部的資訊列。它一目了然地顯示目前專案路徑、模型、用量限制、上下文視窗用量和總回應時間。";
@@ -536,3 +512,31 @@
 "Bottom" = "底部";
 "Show memo and terminal together" = "同時顯示備忘和終端機";
 "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left)." = "將面板一分為二。停靠右側時上下排列（備忘在上）；停靠底部時左右排列（備忘在左）。";
+"Speed" = "速度";
+"Default Speed" = "預設速度";
+"Standard" = "標準";
+"Extra High" = "極高";
+"No speed options available for this model." = "此模型沒有可選的速度。";
+
+"Claude Defaults" = "Claude 預設設定";
+
+"Codex Defaults" = "Codex 預設設定";
+
+"Search history" = "搜尋歷史記錄";
+"Clear search" = "清除搜尋";
+"No matching sessions" = "沒有符合的對話";
+"Copy Session ID" = "複製工作階段 ID";
+
+"Discard changes?" = "捨棄變更？";
+
+"Discard" = "捨棄";
+
+"Save" = "儲存";
+
+"This conversation is in use. Try again when the other response has stopped." = "此對話中正在產生另一則回覆。請在該回覆停止後重新傳送。";
+"Update Codex CLI" = "更新 Codex CLI";
+"Update check complete." = "已完成更新檢查。";
+"Could not read the Codex CLI version." = "無法讀取 Codex CLI 版本。";
+"Codex CLI command failed." = "Codex CLI 指令執行失敗。";
+"Update Claude Code" = "更新 Claude Code";
+"Claude Code command failed." = "Claude Code 指令執行失敗。";

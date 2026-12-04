@@ -68,7 +68,6 @@ actor RateLimitService {
             logger.debug("[RateLimit] API call returned nil")
             return cached
         }
-        logger.info("[RateLimit] 5h=\(usage.fiveHourPercent)% 7d=\(usage.sevenDayPercent)%")
 
         authFailed = false
         cached = usage

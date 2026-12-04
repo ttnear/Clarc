@@ -23,16 +23,58 @@ struct StatusLineView: View {
     }
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            statusSegments
+            ScrollView(.horizontal) {
+                statusSegments.fixedSize(horizontal: true, vertical: false)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .lineLimit(1)
+        .font(.system(size: ClaudeTheme.size(11), weight: .medium))
+        .monospacedDigit()
+        .padding(.horizontal, 12)
+        .frame(height: 28)
+        .padding(.bottom, 4)
+        .background(ClaudeTheme.surfacePrimary)
+        .overlay(alignment: .top) {
+            ClaudeTheme.borderSubtle.frame(height: 0.5)
+        }
+        .task(id: chatBridge.usesCodex) {
+            rateLimit = nil
+            await refreshRateLimit()
+            // Retry after 5 seconds if initial load fails
+            if rateLimit == nil {
+                try? await Task.sleep(for: .seconds(5))
+                await refreshRateLimit()
+            }
+        }
+        .onChange(of: chatBridge.isStreaming) { old, new in
+            if old && !new {
+                Task { await refreshRateLimit() }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await refreshRateLimit() }
+        }
+    }
+
+    private var statusSegments: some View {
         HStack(spacing: 10) {
             if let project = windowState.selectedProject {
-                segment(icon: "folder.fill", text: abbreviatePath(project.path), color: ClaudeTheme.statusWarning)
+                segment(icon: "folder.fill", text: abbreviatePath(project.path), color: ClaudeTheme.textSecondary)
             }
 
-            segment(icon: "cpu", text: modelDisplayName, color: ClaudeTheme.statusSuccess)
+            HStack(spacing: 4) {
+                ProviderMark(ChatProvider(usesCodex: chatBridge.usesCodex), size: ClaudeTheme.size(13))
+                Text(modelDisplayName).foregroundStyle(ClaudeTheme.textSecondary)
+            }
 
             Divider().frame(height: 12)
 
-            rateLimitSegment(label: String(localized: "5h", bundle: .module), icon: "clock", percent: rateLimit?.fiveHourPercent, resetsAt: rateLimit?.fiveHourResetsAt)
+            if !chatBridge.usesCodex {
+                rateLimitSegment(label: String(localized: "5h", bundle: .module), icon: "clock", percent: rateLimit?.fiveHourPercent, resetsAt: rateLimit?.fiveHourResetsAt)
+            }
             rateLimitSegment(label: String(localized: "7d", bundle: .module), icon: "calendar", percent: rateLimit?.sevenDayPercent, resetsAt: rateLimit?.sevenDayResetsAt)
 
             Divider().frame(height: 12)
@@ -59,31 +101,6 @@ struct StatusLineView: View {
                 Text(formatTotalDuration(totalResponseDuration))
             }
             .foregroundStyle(ClaudeTheme.textTertiary)
-        }
-        .font(.system(size: ClaudeTheme.size(12), weight: .medium, design: .monospaced))
-        .padding(.leading, 12)
-        .padding(.trailing, 20)
-        .frame(height: 28)
-        .padding(.bottom, 4)
-        .background(ClaudeTheme.surfacePrimary)
-        .overlay(alignment: .top) {
-            ClaudeTheme.borderSubtle.frame(height: 0.5)
-        }
-        .task {
-            await refreshRateLimit()
-            // Retry after 5 seconds if initial load fails
-            if rateLimit == nil {
-                try? await Task.sleep(for: .seconds(5))
-                await refreshRateLimit()
-            }
-        }
-        .onChange(of: chatBridge.isStreaming) { old, new in
-            if old && !new {
-                Task { await refreshRateLimit() }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await refreshRateLimit() }
         }
     }
 
@@ -184,6 +201,9 @@ struct StatusLineView: View {
     }
 
     private func refreshRateLimit() async {
-        rateLimit = await chatBridge.fetchRateLimit()
+        let usesCodex = chatBridge.usesCodex
+        let usage = await chatBridge.fetchRateLimit()
+        guard chatBridge.usesCodex == usesCodex, !Task.isCancelled else { return }
+        rateLimit = usage
     }
 }

@@ -36,14 +36,8 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
         VStack(spacing: 0) {
             if !windowState.attachments.isEmpty {
                 attachmentPreviews
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, ClaudeTheme.conversationInset)
                     .transition(.offset(y: 10).combined(with: .opacity))
-            }
-
-            if !windowState.messageQueue.isEmpty {
-                queuedMessagePreviews
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
             topAccessory
@@ -58,8 +52,9 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
                 RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusPill)
                     .strokeBorder(ClaudeTheme.inputBorder, lineWidth: 1)
             )
-            .padding(.horizontal, 8)
-            .padding(.top, 0)
+            .shadow(color: .black.opacity(0.06), radius: 5, y: 2)
+            .padding(.horizontal, ClaudeTheme.conversationInset)
+            .padding(.top, 6)
             .padding(.bottom, 12)
             .sheet(item: $slashDetailCommand) { cmd in CommandDetailSheet(command: cmd) }
             .sheet(item: $textPreviewAttachment) { attachment in TextPreviewSheet(attachment: attachment) }
@@ -92,7 +87,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, ClaudeTheme.conversationInset)
             .offset(y: -4)
             // Show floating popups above the input bar by mapping top guide to bottom.
             .alignmentGuide(.top) { $0[.bottom] }
@@ -505,7 +500,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
     }
 
     private var slashFilteredCommands: [SlashCommand] {
-        SlashCommandRegistry.filtered(by: slashQuery)
+        SlashCommandRegistry.filtered(by: slashQuery, usesCodex: chatBridge.usesCodex)
     }
 
     private var userMessageHistory: [String] {
@@ -558,64 +553,9 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
             shape
                 .strokeBorder(ClaudeTheme.accent.opacity(0.6), lineWidth: 2, antialiased: true)
                 .background(ClaudeTheme.accent.opacity(0.05), in: shape)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, ClaudeTheme.conversationInset)
                 .allowsHitTesting(false)
         }
-    }
-
-    // MARK: - Queued Message Previews
-
-    private var queuedMessagePreviews: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            ForEach(windowState.messageQueue) { queued in
-                HStack(spacing: 6) {
-                    Image(systemName: "clock")
-                        .font(.system(size: ClaudeTheme.size(10)))
-                        .foregroundStyle(ClaudeTheme.textSecondary.opacity(0.7))
-
-                    Text(queuedDisplayText(queued))
-                        .font(.system(size: ClaudeTheme.size(13)))
-                        .foregroundStyle(ClaudeTheme.textSecondary)
-                        .lineLimit(3)
-                        .truncationMode(.tail)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Button {
-                        removeQueuedMessage(queued.id)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: ClaudeTheme.size(9), weight: .semibold))
-                            .foregroundStyle(ClaudeTheme.textSecondary)
-                            .padding(3)
-                            .background(ClaudeTheme.textSecondary.opacity(0.1), in: Circle())
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Remove")
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(.ultraThinMaterial)
-                .clipShape(Capsule())
-                .frame(maxWidth: 350, alignment: .trailing)
-                .opacity(0.9)
-            }
-        }
-        .padding(.trailing, 14)
-        .padding(.bottom, 4)
-    }
-
-    private func removeQueuedMessage(_ id: UUID) {
-        withAnimation(.easeOut(duration: 0.15)) {
-            windowState.dequeueMessage(id: id)
-        }
-    }
-
-    private func queuedDisplayText(_ queued: QueuedMessage) -> String {
-        let parts = queued.attachments.map { $0.path.isEmpty ? $0.name : $0.path }
-        if queued.text.isEmpty { return parts.joined(separator: "\n") }
-        if parts.isEmpty { return queued.text }
-        return ([queued.text] + parts).joined(separator: "\n")
     }
 
     // MARK: - Attachment Previews
@@ -659,9 +599,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
 
     private func processNextQueued() {
         guard let next = windowState.dequeueNext() else { return }
-        windowState.inputText = next.text
-        windowState.attachments = next.attachments
-        Task { await chatBridge.send() }
+        Task { await chatBridge.send(next) }
     }
 
     private func handleReturnKey() {

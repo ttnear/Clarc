@@ -59,7 +59,7 @@ actor PersistenceService {
                 )
             )
 
-        case .legacyClarc:
+        case .legacyClarc, .codex, .mixed:
             let dir = baseURL
                 .appendingPathComponent("sessions")
                 .appendingPathComponent(session.projectId.uuidString)
@@ -100,56 +100,28 @@ actor PersistenceService {
                 guard var summary = decode(ChatSession.Summary.self, from: url) else { return nil }
                 // Files saved before this change may decode as `.legacyClarc`
                 // already (default), but be defensive.
-                if summary.origin != .legacyClarc {
-                    summary = ChatSession.Summary(
-                        id: summary.id, projectId: summary.projectId, title: summary.title,
-                        createdAt: summary.createdAt, updatedAt: summary.updatedAt,
-                        isPinned: summary.isPinned, model: summary.model,
-                        effort: summary.effort, permissionMode: summary.permissionMode,
-                        origin: .legacyClarc
-                    )
+                if summary.origin == .cliBacked {
+                    summary.origin = .legacyClarc
                 }
                 return summary
             }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
 
-    /// Lightweight load of legacy session summaries across all projects.
-    func loadAllLegacySessionSummaries() -> [ChatSession.Summary] {
-        let sessionsDir = baseURL.appendingPathComponent("sessions")
-        let fm = FileManager.default
-
-        guard let projectDirs = try? fm.contentsOfDirectory(
-            at: sessionsDir,
-            includingPropertiesForKeys: nil,
-            options: .skipsHiddenFiles
-        ) else {
-            return []
-        }
-
-        var summaries: [ChatSession.Summary] = []
-        for projectDir in projectDirs where projectDir.hasDirectoryPath {
-            guard let files = try? fm.contentsOfDirectory(
-                at: projectDir,
-                includingPropertiesForKeys: nil,
-                options: .skipsHiddenFiles
-            ) else { continue }
-
-            for file in files where file.pathExtension == "json" {
-                if let summary = decode(ChatSession.Summary.self, from: file) {
-                    summaries.append(summary)
-                }
-            }
-        }
-
-        return summaries.sorted { $0.updatedAt > $1.updatedAt }
+    func loadLegacySessions(for projectIDs: [UUID]) -> [ChatSession.Summary] {
+        projectIDs.flatMap { loadLegacySessions(for: $0) }
     }
 
     func deleteSession(projectId: UUID, sessionId: String, origin: SessionOrigin, cwd: String?) async throws {
         switch origin {
-        case .cliBacked:
+        case .cliBacked, .mixed:
             await metaStore.delete(sessionId: sessionId)
             if let cwd {
+                if origin == .mixed, let session = loadLegacySessionSync(projectId: projectId, sessionId: sessionId) {
+                    for child in session.managedClaudeIDs ?? [] where UUID(uuidString: child) != nil {
+                        await cliStore.deleteSession(sid: child, cwd: cwd)
+                    }
+                }
                 await cliStore.deleteSession(sid: sessionId, cwd: cwd)
             } else {
                 logger.warning("Skipping CLI jsonl delete for \(sessionId, privacy: .public): cwd unavailable")
@@ -158,7 +130,7 @@ actor PersistenceService {
             // it survives, the merge in AppState falls back to it after the
             // jsonl is gone and the entry resurrects on the next reload.
             try removeLegacySessionFile(projectId: projectId, sessionId: sessionId)
-        case .legacyClarc:
+        case .legacyClarc, .codex:
             try removeLegacySessionFile(projectId: projectId, sessionId: sessionId)
         }
     }
@@ -185,7 +157,7 @@ actor PersistenceService {
                 cwd: cwd,
                 projectId: summary.projectId
             )
-        case .legacyClarc:
+        case .legacyClarc, .codex, .mixed:
             return loadLegacySessionSync(projectId: summary.projectId, sessionId: summary.id)
         }
     }

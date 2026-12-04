@@ -257,3 +257,28 @@
 
 // MARK: - AskUserQuestionView
 "Question" = "Pregunta";
+"Select response speed" = "Seleccionar la velocidad de respuesta";
+
+"Scroll to latest message" = "Ir al último mensaje";
+
+"Image unavailable" = "No se puede cargar la imagen";
+
+"Answer could not be sent. Try again." = "No se pudo enviar la respuesta. Inténtalo de nuevo.";
+
+"Submit" = "Enviar";
+
+"Thinking details" = "Razonamiento";
+
+"Thinking…" = "Pensando…";
+
+"Thought for %@" = "Tiempo de razonamiento: %@";
+
+"Encrypted thought (redacted)" = "Razonamiento privado";
+
+"Worked for %@" = "Tiempo de trabajo: %@";
+"Work details" = "Detalles del trabajo";
+"File operations (%lld)" = "Operaciones de archivo (%lld)";
+"Commands (%lld)" = "Comandos (%lld)";
+
+"Send now" = "Enviar ahora";
+"Stop response and send now" = "Detener la respuesta y enviar ahora";

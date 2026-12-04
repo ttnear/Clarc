@@ -18,7 +18,6 @@
 "Images" = "Images";
 "Long text (200+ characters)" = "Long text (200+ characters)";
 "Shortcuts" = "Shortcuts";
-"Browse and manage Claude Code skills" = "Browse and manage Claude Code skills";
 "Default Model" = "Default Model";
 "Used for new sessions. You can override the model per session from the toolbar." = "Used for new sessions. You can override the model per session from the toolbar.";
 "Default Permission Mode" = "Default Permission Mode";
@@ -50,7 +49,6 @@
 "Manage Slash Commands" = "Manage Slash Commands";
 "Manage Shortcuts" = "Manage Shortcuts";
 "Claude Code Terminal" = "Claude Code Terminal";
-"Skill Marketplace" = "Skill Marketplace";
 "Change Theme" = "Change Theme";
 "User Guide" = "User Guide";
 "Claude Code" = "Claude Code";
@@ -60,25 +58,11 @@
 "Select Effort Level" = "Select Effort Level";
 "↑↓ Select  ↵ Confirm  esc Cancel" = "↑↓ Select  ↵ Confirm  esc Cancel";
 
-// MARK: - SkillMarketView
+// Shared controls
 "Refresh" = "Refresh";
 "Close" = "Close";
-"Search skills..." = "Search skills...";
-"All" = "All";
-"Installed" = "Installed";
-"Loading catalog..." = "Loading catalog...";
 "No results found" = "No results found";
-"Installing..." = "Installing...";
-"Failed" = "Failed";
-"Back" = "Back";
-"Author" = "Author";
-"Market" = "Market";
-"Category" = "Category";
-"Homepage" = "Homepage";
-"Install Command" = "Install Command";
 "Remove" = "Remove";
-"Retry" = "Retry";
-"Install" = "Install";
 
 // MARK: - GitHubSheet / GitHubRepoListView
 "GitHub" = "GitHub";
@@ -229,7 +213,7 @@
 "effort.desc.medium" = "Reduces token usage for cost-sensitive work that can trade off some intelligence.";
 "effort.desc.high" = "Balances token usage and intelligence. Default on most current models.";
 "effort.desc.xhigh" = "Deeper reasoning at higher token spend. Default on Opus 4.7.";
-"effort.desc.max" = "Deepest reasoning with no token constraint. Current session only. Best for demanding, complex tasks.";
+"effort.desc.max" = "Uses the highest reasoning effort for complex tasks.";
 
 // MARK: - AppState
 "Previous conversation has been compacted" = "Previous conversation has been compacted";
@@ -393,14 +377,6 @@
 "Public repository" = "Public repository";
 "Already added to Clarc" = "Already added to Clarc";
 
-// Skill Marketplace
-"Click the brain icon (🧠) in the toolbar to browse the MCP plugin catalog published on Anthropic's GitHub. Plugins can be filtered by category or searched by name, description, or author." = "Click the brain icon (🧠) in the toolbar to browse the MCP plugin catalog published on Anthropic's GitHub. Plugins can be filtered by category or searched by name, description, or author.";
-"Installing Plugins" = "Installing Plugins";
-"Click a plugin to view its details, then press Install. An interactive terminal popup opens and runs the install command automatically." = "Click a plugin to view its details, then press Install. An interactive terminal popup opens and runs the install command automatically.";
-"Not installed" = "Not installed";
-"Installing…" = "Installing…";
-"The catalog refreshes automatically every 5 minutes." = "The catalog refreshes automatically every 5 minutes.";
-
 // Status Line
 "What is the Status Line?" = "What is the Status Line?";
 "A fixed information bar at the bottom of the chat area. It shows the current project path, model, rate limit usage, context window usage, and total response time at a glance." = "A fixed information bar at the bottom of the chat area. It shows the current project path, model, rate limit usage, context window usage, and total response time at a glance.";
@@ -516,3 +492,31 @@
 "Bottom" = "Bottom";
 "Show memo and terminal together" = "Show memo and terminal together";
 "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left)." = "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left).";
+"Speed" = "Speed";
+"Default Speed" = "Default Speed";
+"Standard" = "Standard";
+"Extra High" = "Extra High";
+"No speed options available for this model." = "No speed options available for this model.";
+
+"Claude Defaults" = "Claude Defaults";
+
+"Codex Defaults" = "Codex Defaults";
+
+"Search history" = "Search history";
+"Clear search" = "Clear search";
+"No matching sessions" = "No matching sessions";
+"Copy Session ID" = "Copy Session ID";
+
+"Discard changes?" = "Discard changes?";
+
+"Discard" = "Discard";
+
+"Save" = "Save";
+
+"This conversation is in use. Try again when the other response has stopped." = "This conversation is in use. Try again when the other response has stopped.";
+"Update Codex CLI" = "Update Codex CLI";
+"Update check complete." = "Update check complete.";
+"Could not read the Codex CLI version." = "Could not read the Codex CLI version.";
+"Codex CLI command failed." = "Codex CLI command failed.";
+"Update Claude Code" = "Update Claude Code";
+"Claude Code command failed." = "Claude Code command failed.";
