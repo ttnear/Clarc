@@ -231,6 +231,70 @@ final class AppStateProjectSwitchTests: XCTestCase {
         XCTAssertNil(closedBridge)
     }
 
+    func testFileBrowserLoadsOneLevelAndSearchesCollapsedFolders() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = root.appendingPathComponent("Sources")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: folder.appendingPathComponent("Example.swift"))
+        try Data().write(to: root.appendingPathComponent(".hidden"))
+
+        let first = try await FileNode.children(at: root.path, hidden: false)
+        XCTAssertEqual(first.map(\.name), ["Sources"])
+        let expanded = try await FileNode.children(at: folder.path, hidden: false)
+        XCTAssertEqual(expanded.map(\.name), ["Example.swift"])
+
+        let deep = folder.appendingPathComponent("One/Two/Three/Four/Five")
+        try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
+        try Data().write(to: deep.appendingPathComponent("DeepExample.swift"))
+        try FileManager.default.createSymbolicLink(at: deep.appendingPathComponent("cycle"), withDestinationURL: root)
+        let index = try await FileSearchIndex.build(path: root.path, hidden: true)
+        let matches = try await index.matches("EXAMPLE")
+        XCTAssertEqual(Set(matches.map(\.name)), ["Example.swift", "DeepExample.swift"])
+        XCTAssertNil(index.firstFailure)
+        XCTAssertTrue(index.files.contains { $0.name == ".hidden" })
+
+        let missing = root.appendingPathComponent("Moved")
+        do {
+            _ = try await FileNode.children(at: missing.path, hidden: false)
+            XCTFail("A missing folder must produce a read error.")
+        } catch {}
+        let unavailable = try await FileSearchIndex.build(path: missing.path, hidden: false)
+        XCTAssertNotNil(unavailable.firstFailure)
+        try FileManager.default.createDirectory(at: missing, withIntermediateDirectories: true)
+        let retried = try await FileNode.children(at: missing.path, hidden: false)
+        XCTAssertTrue(retried.isEmpty)
+    }
+
+    func testFilePreviewKeepsExternalEditsAndSupportsSavingDraftAsCopy() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("source.swift")
+        try Data("before".utf8).write(to: file)
+        let opened = try await FilePreviewSnapshot.read(file)
+        let saved = try await FilePreviewSnapshot.save("after", url: file, original: opened.bytes)
+        XCTAssertEqual(saved.text, "after")
+        try Data("other".utf8).write(to: file)
+        do {
+            _ = try await FilePreviewSnapshot.save("draft", url: file, original: saved.bytes)
+            XCTFail("A stale editor must not overwrite external changes.")
+        } catch FileInspectorError.changed {}
+        XCTAssertEqual(try Data(contentsOf: file), Data("other".utf8))
+        let copy = folder.appendingPathComponent("copy.swift")
+        try await FilePreviewSnapshot.writeCopy("draft", to: copy)
+        XCTAssertEqual(try Data(contentsOf: copy), Data("draft".utf8))
+
+        try Data(repeating: 97, count: 200_000).write(to: file)
+        let large = try await FilePreviewSnapshot.read(file)
+        XCTAssertFalse(large.showsGutter)
+        XCTAssertEqual(large.displayText.length, 200_000)
+        let markdown = folder.appendingPathComponent("README.md")
+        try Data("# Title".utf8).write(to: markdown)
+        let document = try await FilePreviewSnapshot.read(markdown)
+        XCTAssertFalse(document.showsGutter)
+    }
+
     func testNewChatDraftRemainsWithItsProject() {
         let first = makeProject("First")
         appState.selectProject(first, in: window)

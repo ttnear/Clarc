@@ -6,9 +6,9 @@ import ClarcCore
 struct FileInspectorView: View {
     let filePath: String
     let fileName: String
-    @State private var content: String?
-    @State private var highlightedContent: NSAttributedString?
-    @State private var lineCount = 0
+    @State private var snapshot: FilePreviewSnapshot?
+    private var content: String? { snapshot?.text }
+    @State private var saveConflict = false
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var isCopied = false
@@ -27,6 +27,9 @@ struct FileInspectorView: View {
     }
 
     var body: some View {
+        let screen = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
+        let width = min(1280, screen.width * 0.9)
+        let height = min(860, screen.height * 0.82)
         VStack(spacing: 0) {
             header
             ClaudeThemeDivider()
@@ -37,15 +40,18 @@ struct FileInspectorView: View {
                 errorView(error)
             } else if isEditing {
                 editingView
-            } else if let content {
+            } else if let snapshot {
                 if fileExtension == "md" || fileExtension == "markdown" {
-                    MarkdownPreviewView(content: content)
+                    MarkdownPreviewView(content: snapshot.text)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    codeContentView(content)
+                    codeContentView(snapshot)
                 }
             }
         }
+        .frame(minWidth: min(880, width), idealWidth: width, maxWidth: .infinity,
+               minHeight: min(560, height), idealHeight: height, maxHeight: .infinity)
+        .presentationSizing(.fitted)
         .background(ClaudeTheme.background)
         .background {
             Button("") { leaveEditor(close: !isEditing) }
@@ -141,11 +147,8 @@ struct FileInspectorView: View {
 
     // MARK: - Content
 
-    private func codeContentView(_ text: String) -> some View {
-        let highlighted = highlightedContent ?? NSAttributedString(string: text, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        ])
-        return CodeTextRenderer(content: highlighted)
+    private func codeContentView(_ snapshot: FilePreviewSnapshot) -> some View {
+        CodeTextRenderer(content: snapshot.displayText, showsGutter: snapshot.showsGutter)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(ClaudeTheme.codeBackground)
     }
@@ -158,6 +161,10 @@ struct FileInspectorView: View {
                         .font(.system(size: ClaudeTheme.size(11)))
                     Text(error)
                         .font(.system(size: ClaudeTheme.size(11)))
+                    if saveConflict {
+                        Button("Save a Copy…") { Task { await saveCopy() } }
+                            .disabled(isSaving)
+                    }
                 }
                 .foregroundStyle(ClaudeTheme.statusError)
                 .padding(.horizontal, 12)
@@ -174,9 +181,6 @@ struct FileInspectorView: View {
                 .padding(.leading, 10)
                 .padding(.trailing, 4)
                 .padding(.vertical, 8)
-                .onChange(of: editingContent) { _, newValue in
-                    lineCount = 1 + newValue.reduce(0) { $1 == "\n" ? $0 + 1 : $0 }
-                }
         }
         .background(ClaudeTheme.codeBackground)
     }
@@ -220,55 +224,50 @@ struct FileInspectorView: View {
     }
 
     private func saveFile() async {
-        guard isDirty, !isSaving else { return }
+        guard isDirty, !isSaving, let snapshot else { return }
         isSaving = true
+        defer { isSaving = false }
         saveError = nil
-        let textToSave = editingContent
-        let path = filePath
+        saveConflict = false
         do {
-            try await Task.detached {
-                let url = URL(fileURLWithPath: path)
-                try textToSave.write(to: url, atomically: true, encoding: .utf8)
-            }.value
-            content = textToSave
-            highlightedContent = SyntaxHighlighter.highlightNS(textToSave, language: fileExtension)
+            self.snapshot = try await FilePreviewSnapshot.save(
+                editingContent, url: URL(fileURLWithPath: filePath), original: snapshot.bytes)
             isEditing = false
+        } catch FileInspectorError.changed {
+            saveConflict = true
+            saveError = String(localized: "The file changed on disk. Your edits are still here.")
         } catch {
-            saveError = "Save failed: \(error.localizedDescription)"
+            saveError = error.localizedDescription
         }
-        isSaving = false
     }
 
-    // MARK: - File Loading
+    private func saveCopy() async {
+        let panel = NSSavePanel()
+        let originalURL = URL(fileURLWithPath: filePath)
+        panel.directoryURL = originalURL.deletingLastPathComponent()
+        panel.nameFieldStringValue = originalURL.deletingPathExtension().lastPathComponent + "-copy"
+            + (originalURL.pathExtension.isEmpty ? "" : "." + originalURL.pathExtension)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await FilePreviewSnapshot.writeCopy(editingContent, to: url)
+            saveError = String(localized: "Copy saved. Your original edit is still open.")
+        } catch { saveError = error.localizedDescription }
+    }
 
     private func loadFile() async {
         isLoading = true
-        content = nil
-        highlightedContent = nil
+        snapshot = nil
         errorMessage = nil
-
+        saveConflict = false
         do {
-            let data = try await Task.detached { [filePath] in
-                let url = URL(fileURLWithPath: filePath)
-                let attr = try FileManager.default.attributesOfItem(atPath: filePath)
-                let size = (attr[.size] as? Int) ?? 0
-                if size > 5_000_000 {
-                    throw FileInspectorError.tooLarge
-                }
-                return try Data(contentsOf: url)
-            }.value
-
-            if let text = String(data: data, encoding: .utf8) {
-                content = text
-                highlightedContent = SyntaxHighlighter.highlightNS(text, language: fileExtension)
-                lineCount = text.components(separatedBy: "\n").count
-            } else {
-                errorMessage = "Binary file — preview not available"
-            }
-        } catch is FileInspectorError {
-            errorMessage = "File is too large (>5MB)"
+            let loaded = try await FilePreviewSnapshot.read(URL(fileURLWithPath: filePath))
+            try Task.checkCancellation()
+            snapshot = loaded
         } catch {
-            errorMessage = "Read failed: \(error.localizedDescription)"
+            guard !Task.isCancelled else { return }
+            errorMessage = error.localizedDescription
         }
         isLoading = false
     }
@@ -300,22 +299,96 @@ struct FileInspectorView: View {
     }
 
     private var iconForExtension: String {
-        FileNode(id: "", name: fileName, isDirectory: false, children: []).icon
+        FileNode(id: "", name: fileName, isDirectory: false).icon
     }
 
     private var iconColorForExtension: Color {
-        FileNode(id: "", name: fileName, isDirectory: false, children: []).iconColor
+        FileNode(id: "", name: fileName, isDirectory: false).iconColor
     }
 }
 
-private enum FileInspectorError: Error {
-    case tooLarge
+enum FileInspectorError: LocalizedError {
+    case tooLarge, binary, changed
+
+    var errorDescription: String? {
+        switch self {
+        case .tooLarge: String(localized: "File is too large (>5MB)")
+        case .binary: String(localized: "Binary file — preview not available")
+        case .changed: String(localized: "The file changed on disk. Your edits are still here.")
+        }
+    }
+}
+
+// The attributed string is immutable once constructed and shared with the UI.
+nonisolated struct FilePreviewSnapshot: @unchecked Sendable {
+    let bytes: Data
+    let text: String
+    let displayText: NSAttributedString
+    let showsGutter: Bool
+
+    private init(bytes: Data, url: URL) throws {
+        guard let text = String(data: bytes, encoding: .utf8) else { throw FileInspectorError.binary }
+        self.bytes = bytes
+        self.text = text
+        let ext = url.pathExtension.lowercased()
+        showsGutter = ext != "md" && ext != "markdown" && bytes.count <= 128 * 1024
+            && bytes.lazy.filter { $0 == 10 }.prefix(2000).count < 2000
+        displayText = showsGutter
+            ? NSAttributedString(attributedString: SyntaxHighlighter.highlightNS(text, language: ext))
+            : NSAttributedString(string: text, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+                                                           .foregroundColor: NSColor.labelColor])
+    }
+
+    @concurrent
+    static func read(_ url: URL) async throws -> Self {
+        let bytes = try readBytes(url, limit: 5_000_001)
+        guard bytes.count <= 5_000_000 else { throw FileInspectorError.tooLarge }
+        return try Self(bytes: bytes, url: url)
+    }
+
+    @concurrent
+    static func save(_ text: String, url: URL, original: Data) async throws -> Self {
+        let bytes = Data(text.utf8)
+        var coordinationError: NSError?
+        var writeError: Error?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { target in
+            do {
+                guard try readBytes(target, limit: original.count + 1) == original else {
+                    throw FileInspectorError.changed
+                }
+                try bytes.write(to: target, options: .atomic)
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                writeError = FileInspectorError.changed
+            } catch { writeError = error }
+        }
+        if let error = writeError ?? coordinationError { throw error }
+        return try Self(bytes: bytes, url: url)
+    }
+
+    private static func readBytes(_ url: URL, limit: Int) throws -> Data {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var bytes = Data()
+        while bytes.count < limit,
+              let chunk = try file.read(upToCount: min(256 * 1024, limit - bytes.count)),
+              !chunk.isEmpty {
+            try Task.checkCancellation()
+            bytes.append(chunk)
+        }
+        return bytes
+    }
+
+    @concurrent
+    static func writeCopy(_ text: String, to url: URL) async throws {
+        try Data(text.utf8).write(to: url, options: .withoutOverwriting)
+    }
 }
 
 // MARK: - NSTextView-based Code Renderer (TextKit2)
 
 private struct CodeTextRenderer: NSViewRepresentable {
     let content: NSAttributedString
+    let showsGutter: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -352,17 +425,18 @@ private struct CodeTextRenderer: NSViewRepresentable {
         }
 
         scrollView.documentView = textView
-        context.coordinator.attach(textView: textView, content: content)
+        context.coordinator.attach(textView: textView, content: content, showsGutter: showsGutter)
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
-        context.coordinator.update(textView: textView, content: content)
+        context.coordinator.update(textView: textView, content: content, showsGutter: showsGutter)
     }
 
     final class Coordinator {
         private weak var textView: NSTextView?
+        private var showsGutter = true
         private var lastContent: NSAttributedString = NSAttributedString()
         nonisolated(unsafe) private var themeObserver: NSObjectProtocol?
 
@@ -372,13 +446,15 @@ private struct CodeTextRenderer: NSViewRepresentable {
             }
         }
 
-        func attach(textView: NSTextView, content: NSAttributedString) {
+        func attach(textView: NSTextView, content: NSAttributedString, showsGutter: Bool) {
+            self.showsGutter = showsGutter
             self.textView = textView
             apply(content: content, to: textView)
             registerThemeObserver()
         }
 
-        func update(textView: NSTextView, content: NSAttributedString) {
+        func update(textView: NSTextView, content: NSAttributedString, showsGutter: Bool) {
+            self.showsGutter = showsGutter
             if content === lastContent, textView === self.textView { return }
             self.textView = textView
             apply(content: content, to: textView)
@@ -399,7 +475,7 @@ private struct CodeTextRenderer: NSViewRepresentable {
         }
 
         private func apply(content: NSAttributedString, to textView: NSTextView) {
-            textView.textStorage?.setAttributedString(Self.buildWithGutter(content: content))
+            textView.textStorage?.setAttributedString(showsGutter ? Self.buildWithGutter(content: content) : content)
             lastContent = content
         }
 

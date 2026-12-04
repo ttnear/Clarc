@@ -8,19 +8,15 @@ struct FileTreeView: View {
     @Binding var searchTrigger: Bool
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
-    @State private var rootNode: FileNode?
+    @State private var rootListing: FolderListing?
     @State private var isSearching = false
     @State private var searchText = ""
     @State private var showHiddenFiles = false
     @State private var refreshTick = 0
     @FocusState private var isSearchFieldFocused: Bool
 
-    /// Returns only files matching the search query as a flat list
-    private var filteredFiles: [FileNode] {
-        guard let root = rootNode, !searchText.isEmpty else { return [] }
-        var results: [FileNode] = []
-        FileNode.collectFiles(from: root, matching: searchText.lowercased(), into: &results)
-        return results
+    private var scanKey: TreeScanKey {
+        TreeScanKey(path: projectPath, hidden: showHiddenFiles, tick: refreshTick)
     }
 
     var body: some View {
@@ -112,75 +108,15 @@ struct FileTreeView: View {
 
             ClaudeThemeDivider()
 
-            if let root = rootNode {
-                if isSearching && !searchText.isEmpty {
-                    // Search results: flat list
-                    let results = filteredFiles
-                    if results.isEmpty {
-                        VStack(spacing: 8) {
-                            Spacer()
-                            Image(systemName: "doc.questionmark")
-                                .font(.system(size: ClaudeTheme.size(24)))
-                                .foregroundStyle(ClaudeTheme.textTertiary)
-                            Text("No results for '\(searchText)'")
-                                .font(.system(size: ClaudeTheme.size(12)))
-                                .foregroundStyle(ClaudeTheme.textTertiary)
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity)
-                    } else {
-                        treeScrollView {
-                            Text("\(results.count) files")
-                                .font(.system(size: ClaudeTheme.size(10)))
-                                .foregroundStyle(ClaudeTheme.textTertiary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 4)
-
-                            ForEach(results) { file in
-                                SearchResultRow(node: file, searchText: searchText, onFileSelect: { node in
-                                    windowState.inspectorFile = PreviewFile(path: node.id, name: node.name)
-                                }, onAddPath: { node in
-                                    addPathToInput(node)
-                                })
-                            }
-                        }
-                    }
-                } else {
-                    treeScrollView {
-                        ForEach(root.children) { child in
-                            FileNodeRow(node: child, depth: 0, onFileSelect: { node in
-                                windowState.inspectorFile = PreviewFile(path: node.id, name: node.name)
-                            }, onAddPath: { node in
-                                addPathToInput(node)
-                            })
-                        }
-                    }
-                }
+            if isSearching && !searchText.isEmpty {
+                FileSearchList(query: searchText, scanKey: scanKey, onFileSelect: openFile, onAddPath: addPathToInput)
+                    .id(scanKey)
             } else {
-                // First load only — subsequent project switches keep the previous tree visible
-                // until the new scan completes (no flash).
-                VStack(spacing: 8) {
-                    Spacer()
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Loading...")
-                        .font(.system(size: ClaudeTheme.size(12)))
-                        .foregroundStyle(ClaudeTheme.textTertiary)
-                    Spacer()
+                treeScrollView {
+                    DirectoryRows(path: projectPath, depth: 0, scanKey: scanKey, listing: $rootListing,
+                                  onFileSelect: openFile, onAddPath: addPathToInput)
                 }
-                .frame(maxWidth: .infinity)
             }
-        }
-        // Single .task replaces onAppear + multiple onChange reload calls.
-        // SwiftUI auto-cancels the previous scan when the key changes.
-        .task(id: TreeScanKey(path: projectPath, hidden: showHiddenFiles, tick: refreshTick)) {
-            let path = projectPath
-            let hidden = showHiddenFiles
-            let node = await Task.detached(priority: .userInitiated) {
-                FileNode.scan(path: path, maxDepth: 4, showHiddenFiles: hidden)
-            }.value
-            guard !Task.isCancelled else { return }
-            rootNode = node
         }
         .onChange(of: appState.isStreaming(in: windowState)) { old, new in
             if old && !new { refreshTick &+= 1 }
@@ -191,6 +127,10 @@ struct FileTreeView: View {
                 isSearchFieldFocused = true
             }
         }
+    }
+
+    private func openFile(_ node: FileNode) {
+        windowState.inspectorFile = PreviewFile(path: node.id, name: node.name)
     }
 
     private func addPathToInput(_ node: FileNode) {
@@ -215,10 +155,109 @@ struct FileTreeView: View {
 
 // MARK: - Tree Scan Key
 
-private struct TreeScanKey: Equatable {
+private struct TreeScanKey: Hashable {
     let path: String
     let hidden: Bool
     let tick: Int
+}
+
+private struct FolderListing {
+    let key: TreeScanKey
+    let result: Result<[FileNode], Error>
+}
+
+private struct DirectoryRows: View {
+    let path: String
+    let depth: Int
+    let scanKey: TreeScanKey
+    @Binding var listing: FolderListing?
+    let onFileSelect: (FileNode) -> Void
+    let onAddPath: (FileNode) -> Void
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            switch listing?.key == scanKey ? listing?.result : nil {
+            case .failure(let error):
+                FolderReadFailure(message: error.localizedDescription) { listing = nil }
+            case .success(let children):
+                ForEach(children) { node in
+                    FileNodeRow(node: node, depth: depth, scanKey: scanKey,
+                                onFileSelect: onFileSelect, onAddPath: onAddPath)
+                }
+            case nil:
+                ProgressView().controlSize(.small).padding(8)
+            }
+        }
+        .task(id: listing?.key == scanKey ? nil : scanKey) {
+            guard listing?.key != scanKey else { return }
+            let result: Result<[FileNode], Error>
+            do { result = .success(try await FileNode.children(at: path, hidden: scanKey.hidden)) }
+            catch { result = .failure(error) }
+            if !Task.isCancelled { listing = FolderListing(key: scanKey, result: result) }
+        }
+    }
+}
+
+private struct FolderReadFailure: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(message).font(.caption).foregroundStyle(.secondary)
+            Button("Retry", action: retry)
+        }
+        .padding(8)
+    }
+}
+
+private struct FileSearchList: View {
+    let query: String
+    let scanKey: TreeScanKey
+    let onFileSelect: (FileNode) -> Void
+    let onAddPath: (FileNode) -> Void
+    @State private var index: FileSearchIndex?
+    @State private var matches: [FileNode] = []
+    @State private var matchedQuery: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            if let index {
+                if let failure = index.firstFailure {
+                    FolderReadFailure(message: failure) { attempt &+= 1 }
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if matchedQuery != query {
+                            ProgressView().controlSize(.small)
+                        } else if matches.isEmpty {
+                            if index.firstFailure == nil { Text("No results for '\(query)'").padding(8) }
+                        } else {
+                            Text("\(matches.count) files").font(.caption).padding(8)
+                            ForEach(matches) { node in
+                                SearchResultRow(node: node, searchText: query, onFileSelect: onFileSelect, onAddPath: onAddPath)
+                            }
+                        }
+                    }
+                }
+                .task(id: query) {
+                    guard let result = try? await index.matches(query), !Task.isCancelled else { return }
+                    matches = result
+                    matchedQuery = query
+                }
+            } else {
+                ProgressView().controlSize(.small).padding(8)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .task(id: attempt) {
+            index = nil
+            matchedQuery = nil
+            let result = try? await FileSearchIndex.build(path: scanKey.path, hidden: scanKey.hidden)
+            if !Task.isCancelled { index = result }
+        }
+    }
 }
 
 // MARK: - File Node Row
@@ -226,8 +265,10 @@ private struct TreeScanKey: Equatable {
 private struct FileNodeRow: View {
     let node: FileNode
     let depth: Int
+    let scanKey: TreeScanKey
     let onFileSelect: (FileNode) -> Void
     let onAddPath: (FileNode) -> Void
+    @State private var listing: FolderListing?
     @State private var isExpanded = false
     @State private var isHovered = false
 
@@ -264,13 +305,9 @@ private struct FileNodeRow: View {
                         .foregroundStyle(node.isDirectory ? ClaudeTheme.textPrimary : ClaudeTheme.textSecondary)
                         .lineLimit(1)
 
-                    if node.isDirectory {
-                        Text("\(node.children.count)")
-                            .font(.system(size: ClaudeTheme.size(9)))
-                            .foregroundStyle(ClaudeTheme.textTertiary)
-                            .padding(.horizontal, 4)
+                    if listing?.key == scanKey, case let .success(children) = listing?.result {
+                        Text("\(children.count)").font(.caption2).foregroundStyle(.secondary)
                     }
-
                     Spacer()
                         .frame(width: 8)
                 }
@@ -298,9 +335,8 @@ private struct FileNodeRow: View {
             }
 
             if isExpanded {
-                ForEach(node.children) { child in
-                    FileNodeRow(node: child, depth: depth + 1, onFileSelect: onFileSelect, onAddPath: onAddPath)
-                }
+                DirectoryRows(path: node.id, depth: depth + 1, scanKey: scanKey, listing: $listing,
+                              onFileSelect: onFileSelect, onAddPath: onAddPath)
             }
         }
     }
@@ -374,7 +410,6 @@ struct FileNode: Identifiable, Sendable {
     let id: String
     let name: String
     let isDirectory: Bool
-    let children: [FileNode]
 
     var icon: String {
         if isDirectory { return "folder.fill" }
@@ -409,74 +444,76 @@ struct FileNode: Identifiable, Sendable {
         }
     }
 
-    /// Recursively traverses the tree and collects file nodes whose names contain the search query
-    static func collectFiles(from node: FileNode, matching query: String, into results: inout [FileNode]) {
-        if !node.isDirectory && node.name.lowercased().contains(query) {
-            results.append(node)
-        }
-        for child in node.children {
-            collectFiles(from: child, matching: query, into: &results)
-        }
-    }
-
-    nonisolated static func scan(path: String, maxDepth: Int, showHiddenFiles: Bool = false) -> FileNode? {
-        let fm = FileManager.default
-        let url = URL(fileURLWithPath: path)
-
-        var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
-            return nil
-        }
-
-        return buildNode(url: url, fm: fm, currentDepth: 0, maxDepth: maxDepth, showHiddenFiles: showHiddenFiles)
-    }
-
     private nonisolated static let ignoredNames: Set<String> = [
         ".git", ".build", ".swiftpm", "DerivedData",
         "node_modules", ".DS_Store", "Pods",
         "xcuserdata", ".xcodeproj", ".xcworkspace",
     ]
 
-    private nonisolated static func buildNode(
-        url: URL,
-        fm: FileManager,
-        currentDepth: Int,
-        maxDepth: Int,
-        showHiddenFiles: Bool
-    ) -> FileNode {
-        let name = url.lastPathComponent
+    @concurrent
+    static func children(at path: String, hidden: Bool) async throws -> [FileNode] {
+        try list(path, hidden: hidden)
+    }
 
-        var isDir: ObjCBool = false
-        fm.fileExists(atPath: url.path, isDirectory: &isDir)
-
-        guard isDir.boolValue else {
-            return FileNode(id: url.path, name: name, isDirectory: false, children: [])
+    nonisolated static func list(_ path: String, hidden: Bool) throws -> [FileNode] {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        let entries = try FileManager.default.contentsOfDirectory(
+            at: URL(fileURLWithPath: path), includingPropertiesForKeys: Array(keys),
+            options: hidden ? [] : [.skipsHiddenFiles])
+        var nodes: [FileNode] = []
+        for entry in entries {
+            try Task.checkCancellation()
+            let name = entry.lastPathComponent
+            guard !ignoredNames.contains(name) else { continue }
+            let values = try entry.resourceValues(forKeys: keys)
+            var directory = values.isDirectory == true
+            if values.isSymbolicLink == true {
+                var targetIsDir: ObjCBool = false
+                _ = FileManager.default.fileExists(atPath: entry.path, isDirectory: &targetIsDir)
+                directory = targetIsDir.boolValue
+            }
+            nodes.append(FileNode(id: entry.path, name: name, isDirectory: directory))
         }
-
-        var children: [FileNode] = []
-
-        if currentDepth < maxDepth {
-            var options: FileManager.DirectoryEnumerationOptions = []
-            if !showHiddenFiles { options.insert(.skipsHiddenFiles) }
-
-            let contents = (try? fm.contentsOfDirectory(
-                at: url,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: options
-            )) ?? []
-
-            children = contents
-                .filter { !ignoredNames.contains($0.lastPathComponent) }
-                .map { buildNode(url: $0, fm: fm, currentDepth: currentDepth + 1, maxDepth: maxDepth, showHiddenFiles: showHiddenFiles) }
-                .sorted { lhs, rhs in
-                    if lhs.isDirectory != rhs.isDirectory {
-                        return lhs.isDirectory
-                    }
-                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-                }
+        return nodes.sorted {
+            if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
+    }
+}
 
-        return FileNode(id: url.path, name: name, isDirectory: true, children: children)
+nonisolated struct FileSearchIndex: Sendable {
+    var files: [FileNode] = []
+    var firstFailure: String?
+
+    @concurrent
+    static func build(path: String, hidden: Bool) async throws -> Self {
+        var index = Self()
+        // Track ancestors per branch so links remain searchable without following cycles.
+        var pending: [(String, Set<String>)] = [(path, [])]
+        while let (folder, ancestors) = pending.popLast() {
+            try Task.checkCancellation()
+            let resolved = URL(fileURLWithPath: folder).resolvingSymlinksInPath().standardizedFileURL.path
+            guard !ancestors.contains(resolved) else { continue }
+            do {
+                let nodes = try FileNode.list(folder, hidden: hidden)
+                let lineage = ancestors.union([resolved])
+                for node in nodes where !node.isDirectory { index.files.append(node) }
+                for node in nodes.reversed() where node.isDirectory { pending.append((node.id, lineage)) }
+            } catch {
+                try Task.checkCancellation()
+                if index.firstFailure == nil { index.firstFailure = folder + "\n" + error.localizedDescription }
+            }
+        }
+        return index
+    }
+
+    @concurrent
+    func matches(_ query: String) async throws -> [FileNode] {
+        let needle = query.lowercased()
+        return try files.filter { file in
+            try Task.checkCancellation()
+            return file.name.lowercased().contains(needle)
+        }
     }
 }
 

@@ -546,3 +546,9 @@
 "Codex CLI command failed." = "Codex CLI 명령을 실행하지 못했습니다.";
 "Update Claude Code" = "Claude Code 업데이트";
 "Claude Code command failed." = "Claude Code 명령을 실행하지 못했습니다.";
+
+"Retry" = "다시 시도";
+"Save a Copy…" = "복사본 저장…";
+"The file changed on disk. Your edits are still here." = "외부에서 파일이 변경되었습니다. 작성 중인 내용은 편집기에 남아 있습니다.";
+"Copy saved. Your original edit is still open." = "복사본을 저장했습니다. 작성 중인 내용은 편집기에 남아 있습니다.";
+"File is too large (>5MB)" = "파일이 너무 큽니다(5MB 초과).";

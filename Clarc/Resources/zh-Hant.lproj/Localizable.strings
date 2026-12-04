@@ -540,3 +540,9 @@
 "Codex CLI command failed." = "Codex CLI 指令執行失敗。";
 "Update Claude Code" = "更新 Claude Code";
 "Claude Code command failed." = "Claude Code 指令執行失敗。";
+
+"Retry" = "重試";
+"Save a Copy…" = "儲存副本…";
+"The file changed on disk. Your edits are still here." = "磁碟上的檔案已變更。你的編輯內容仍在編輯器中。";
+"Copy saved. Your original edit is still open." = "已儲存副本。原編輯視窗仍然開啟。";
+"File is too large (>5MB)" = "檔案過大（超過 5 MB）。";

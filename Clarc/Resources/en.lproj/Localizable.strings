@@ -520,3 +520,9 @@
 "Codex CLI command failed." = "Codex CLI command failed.";
 "Update Claude Code" = "Update Claude Code";
 "Claude Code command failed." = "Claude Code command failed.";
+
+"Retry" = "Retry";
+"Save a Copy…" = "Save a Copy…";
+"The file changed on disk. Your edits are still here." = "The file changed on disk. Your edits are still here.";
+"Copy saved. Your original edit is still open." = "Copy saved. Your original edit is still open.";
+"File is too large (>5MB)" = "File is too large (>5MB)";

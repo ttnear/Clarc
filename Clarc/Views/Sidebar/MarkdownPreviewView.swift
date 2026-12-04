@@ -114,13 +114,15 @@ struct MarkdownPreviewView: NSViewRepresentable {
             return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
         }
 
+        const fenceStart = /^```([\w+-]*)\s*$/;
+        const headingStart = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
         function parseBlocks(md) {
             const lines = md.split('\n');
             const out = [];
             let i = 0;
             while (i < lines.length) {
                 const line = lines[i];
-                const fence = line.match(/^```(\w*)\s*$/);
+                const fence = line.match(fenceStart);
                 if (fence) {
                     const lang = fence[1];
                     i++;
@@ -131,7 +133,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
                     continue;
                 }
                 if (/^[-*_]{3,}\s*$/.test(line)) { out.push('<hr>'); i++; continue; }
-                const h = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+                const h = line.match(headingStart);
                 if (h) {
                     const lvl = h[1].length;
                     out.push('<h' + lvl + '>' + inline(h[2]) + '</h' + lvl + '>');
@@ -160,16 +162,17 @@ struct MarkdownPreviewView: NSViewRepresentable {
                     continue;
                 }
                 if (/^\s*$/.test(line)) { i++; continue; }
-                const pbuf = [];
+                const pbuf = [lines[i++]];
                 while (
                     i < lines.length &&
                     !/^\s*$/.test(lines[i]) &&
-                    !/^(```|#{1,6}\s|>\s?|\s*([-*+]|\d+\.)\s|[-*_]{3,}\s*$)/.test(lines[i]) &&
+                    !fenceStart.test(lines[i]) && !headingStart.test(lines[i]) &&
+                    !/^(>\s?|\s*([-*+]|\d+\.)\s|[-*_]{3,}\s*$)/.test(lines[i]) &&
                     !(/^\|.+\|\s*$/.test(lines[i]) && i + 1 < lines.length && /^\|[\s:\-|]+\|\s*$/.test(lines[i + 1]))
                 ) {
                     pbuf.push(lines[i]); i++;
                 }
-                if (pbuf.length) out.push('<p>' + inline(pbuf.join(' ')) + '</p>');
+                out.push('<p>' + inline(pbuf.join(' ')) + '</p>');
             }
             return out.join('\n');
         }
