@@ -56,154 +56,63 @@ extension CustomCommandStore {
 }
 
 @MainActor
-public enum SlashCommandRegistry {
-    public static var store: CustomCommandStore = Self.loadStore()
-    private static var _cachedCommands: [SlashCommand]?
+@Observable
+public final class SlashCommandRegistry {
+    private static let claude = SlashCommandRegistry(provider: .claude, directory: storageDirectory)
+    private static let codex = SlashCommandRegistry(provider: .openAI, directory: storageDirectory)
 
-    public static var commands: [SlashCommand] {
-        if let cached = _cachedCommands { return cached }
-        let result = buildCommands()
-        _cachedCommands = result
-        return result
+    public static func registry(for provider: ChatProvider) -> SlashCommandRegistry {
+        provider == .openAI ? codex : claude
     }
 
-    private static func buildCommands() -> [SlashCommand] {
-        let modifiedDefaults = sanitizedModifiedDefaults(from: store.modifiedDefaults)
-        var result: [SlashCommand] = []
-        for command in defaultCommands {
-            result.append(modifiedDefaults[command.name] ?? command)
+    private let defaultCommands: [SlashCommand]
+    private let storeURL: URL
+    private var store = CustomCommandStore()
+    public private(set) var commands: [SlashCommand] = []
+
+    init(provider: ChatProvider, directory: URL) {
+        defaultCommands = provider == .openAI ? Self.codexDefaults : Self.claudeDefaults
+        let filename = provider == .openAI ? "codex_commands.json" : "claude_commands.json"
+        storeURL = directory.appendingPathComponent(filename)
+        let legacyURL = directory.appendingPathComponent("custom_commands.json")
+        if let saved = Self.loadStore(at: storeURL) {
+            store = normalizedStore(saved)
+        } else if var legacy = Self.loadStore(at: legacyURL) {
+            // The shared store applied edited defaults only to the Claude picker.
+            if provider == .openAI { legacy.modifiedDefaults = [:] }
+            for custom in legacy.customCommands {
+                if let builtIn = originalDefault(name: custom.name) {
+                    legacy.modifiedDefaults[builtIn.name] = custom
+                }
+            }
+            store = normalizedStore(legacy)
         }
-        result.append(contentsOf: sanitizedCustomCommands(from: store.customCommands))
-        return result.sorted { $0.name < $1.name }
+        refreshCommands()
     }
 
-    private static func invalidateCache() {
-        _cachedCommands = nil
+    private func refreshCommands() {
+        let defaults = defaultCommands.map { store.modifiedDefaults[$0.name] ?? $0 }
+        commands = (defaults + store.customCommands).sorted { $0.name < $1.name }
     }
 
-    public static let defaultCommands: [SlashCommand] = [
-        // CLI built-in: conversation
-        SlashCommand(name: "clear", description: "Start a new conversation", aliases: ["reset", "new"]),
-        SlashCommand(name: "btw", description: "Side question not added to conversation", acceptsInput: true),
-        SlashCommand(name: "compact", description: "Compact conversation (focus instructions allowed)", acceptsInput: true),
-        SlashCommand(name: "copy", description: "Copy last response to clipboard", acceptsInput: true),
-        SlashCommand(name: "export", description: "Export conversation as text", acceptsInput: true, isInteractive: true),
-        SlashCommand(name: "branch", description: "Create a branch of current conversation", acceptsInput: true),
-        SlashCommand(name: "fork", description: "Fork conversation to a background subagent", acceptsInput: true),
-        SlashCommand(name: "rewind", description: "Rewind to a previous point", aliases: ["checkpoint", "undo"], isInteractive: true),
-        SlashCommand(name: "rename", description: "Rename session", acceptsInput: true),
-        SlashCommand(name: "diff", description: "Diff viewer for uncommitted changes", isInteractive: true),
-        SlashCommand(name: "recap", description: "Generate a one-line session summary"),
-
-        // CLI built-in: model & mode
-        SlashCommand(name: "model", description: "Select/change AI model", acceptsInput: true, isInteractive: true),
-        SlashCommand(name: "fast", description: "Toggle fast mode", acceptsInput: true, isInteractive: true),
-        SlashCommand(name: "effort", description: "Set model effort level", acceptsInput: true, isInteractive: true),
-        SlashCommand(name: "advisor", description: "Enable/disable the advisor model", acceptsInput: true, isInteractive: true),
-
-        // CLI built-in: usage & stats
-        SlashCommand(name: "cost", description: "Session cost and usage (alias for /usage)", isInteractive: true),
-        SlashCommand(name: "usage", description: "Plan usage limits and rate limits", isInteractive: true),
-        SlashCommand(name: "stats", description: "Usage stats and history (alias for /usage)", isInteractive: true),
-        SlashCommand(name: "usage-credits", description: "Configure usage credits for when you hit a limit", aliases: ["extra-usage"], isInteractive: true),
-
-        // CLI built-in: settings
-        SlashCommand(name: "config", description: "Settings interface", aliases: ["settings"], isInteractive: true),
-        SlashCommand(name: "permissions", description: "Manage permissions", aliases: ["allowed-tools"], isInteractive: true),
-        SlashCommand(name: "privacy-settings", description: "Privacy settings (Pro/Max)", isInteractive: true),
-        SlashCommand(name: "theme", description: "Change color theme", isInteractive: true),
-        SlashCommand(name: "color", description: "Set prompt bar color", acceptsInput: true, isInteractive: true),
-        SlashCommand(name: "statusline", description: "Configure status line", isInteractive: true),
-        SlashCommand(name: "keybindings", description: "Configure keybindings", isInteractive: true),
-        SlashCommand(name: "terminal-setup", description: "Configure terminal keybindings", isInteractive: true),
-        SlashCommand(name: "sandbox", description: "Toggle sandbox mode", isInteractive: true),
-
-        // CLI built-in: project
-        SlashCommand(name: "init", description: "Initialize project with CLAUDE.md", isInteractive: true),
-        SlashCommand(name: "memory", description: "Edit CLAUDE.md memory file", isInteractive: true),
-        SlashCommand(name: "add-dir", description: "Add working directory to session", acceptsInput: true),
-        SlashCommand(name: "cd", description: "Change the session working directory", acceptsInput: true),
-        SlashCommand(name: "context", description: "Visualize context usage"),
-        SlashCommand(name: "plan", description: "Enter plan mode", acceptsInput: true),
-        SlashCommand(name: "goal", description: "Keep working until a condition is met", acceptsInput: true),
-        SlashCommand(name: "tasks", description: "Manage background tasks", aliases: ["bashes"]),
-        SlashCommand(name: "background", description: "Detach session to run as a background agent", aliases: ["bg"], acceptsInput: true),
-        SlashCommand(name: "workflows", description: "Watch running and completed workflows", isInteractive: true),
-        SlashCommand(name: "skills", description: "List available skills", isInteractive: true),
-        SlashCommand(name: "insights", description: "Session analysis report"),
-        SlashCommand(name: "code-review", description: "Review the diff for bugs and cleanups", acceptsInput: true),
-        SlashCommand(name: "simplify", description: "Review and fix code quality/efficiency of changes"),
-        SlashCommand(name: "security-review", description: "Analyze security vulnerabilities"),
-        SlashCommand(name: "loop", description: "Repeat execution (e.g. /loop 5m /foo)", aliases: ["proactive"], acceptsInput: true),
-        SlashCommand(name: "schedule", description: "Manage cloud scheduled tasks", aliases: ["routines"], acceptsInput: true),
-        SlashCommand(name: "autofix-pr", description: "Auto-fix PR CI failures and review comments", acceptsInput: true),
-        SlashCommand(name: "batch", description: "Orchestrate large-scale parallel changes", acceptsInput: true),
-        SlashCommand(name: "claude-api", description: "Load Claude API reference for current project"),
-        SlashCommand(name: "debug", description: "Enable debug logging and diagnose issues", acceptsInput: true),
-        SlashCommand(name: "fewer-permission-prompts", description: "Reduce permission prompts by scanning transcripts"),
-        SlashCommand(name: "review", description: "Review a pull request locally", acceptsInput: true),
-        SlashCommand(name: "deep-research", description: "Research a question into a cited report", acceptsInput: true),
-        SlashCommand(name: "run", description: "Launch and drive your app to verify a change"),
-        SlashCommand(name: "verify", description: "Build and run the app to confirm a change works"),
-        SlashCommand(name: "run-skill-generator", description: "Generate a per-project run/verify skill"),
-        SlashCommand(name: "team-onboarding", description: "Generate a team onboarding guide"),
-
-        // CLI built-in: extensions
-        SlashCommand(name: "agents", description: "Manage agent configuration", isInteractive: true),
-        SlashCommand(name: "hooks", description: "View hook configuration", isInteractive: true),
-        SlashCommand(name: "plugin", description: "Manage plugins", isInteractive: true),
-        SlashCommand(name: "reload-plugins", description: "Reload plugins", isInteractive: true),
-        SlashCommand(name: "reload-skills", description: "Re-scan skills and command directories", isInteractive: true),
-        SlashCommand(name: "mcp", description: "Manage MCP servers", isInteractive: true),
-        SlashCommand(name: "ide", description: "Manage IDE integration", isInteractive: true),
-        SlashCommand(name: "chrome", description: "Configure Claude in Chrome", isInteractive: true),
-        SlashCommand(name: "desktop", description: "Continue in Desktop app", aliases: ["app"], isInteractive: true),
-        SlashCommand(name: "remote-control", description: "Remote control from claude.ai", aliases: ["rc"], isInteractive: true),
-        SlashCommand(name: "remote-env", description: "Configure remote environment", isInteractive: true),
-        SlashCommand(name: "voice", description: "Toggle voice dictation", isInteractive: true),
-        SlashCommand(name: "powerup", description: "Interactive feature lessons with demos"),
-        SlashCommand(name: "teleport", description: "Pull a web session into this terminal", aliases: ["tp"], isInteractive: true),
-        SlashCommand(name: "tui", description: "Set terminal UI renderer", acceptsInput: true, isInteractive: true),
-        SlashCommand(name: "ultraplan", description: "Draft a plan in an ultraplan session", acceptsInput: true, isInteractive: true),
-        SlashCommand(name: "ultrareview", description: "Deep multi-agent cloud code review", acceptsInput: true, isInteractive: true),
-        SlashCommand(name: "web-setup", description: "Connect GitHub account to Claude Code on the web"),
-
-        // CLI built-in: account & system
-        SlashCommand(name: "login", description: "Log in to Anthropic account", isInteractive: true),
-        SlashCommand(name: "logout", description: "Log out of Anthropic account", isInteractive: true),
-        SlashCommand(name: "install-github-app", description: "Set up GitHub Actions app", isInteractive: true),
-        SlashCommand(name: "install-slack-app", description: "Install Slack app", isInteractive: true),
-        SlashCommand(name: "mobile", description: "Mobile app QR code", aliases: ["ios", "android"], isInteractive: true),
-        SlashCommand(name: "heapdump", description: "Write heap snapshot for memory diagnostics"),
-        SlashCommand(name: "doctor", description: "Diagnose installation/configuration", isInteractive: true),
-        SlashCommand(name: "status", description: "Version, model, and account status", isInteractive: true),
-        SlashCommand(name: "help", description: "Show help", isInteractive: true),
-        SlashCommand(name: "feedback", description: "Submit feedback/bug report", aliases: ["bug", "share"], isInteractive: true),
-        SlashCommand(name: "release-notes", description: "View changelog", isInteractive: true),
-        SlashCommand(name: "upgrade", description: "Upgrade plan", isInteractive: true),
-        SlashCommand(name: "stickers", description: "Order Claude Code stickers", isInteractive: true),
-        SlashCommand(name: "passes", description: "Share free 1-week passes", isInteractive: true),
-        SlashCommand(name: "exit", description: "Exit CLI", aliases: ["quit"]),
-    ]
-
-    private static var defaultCommandKeys: Set<String> {
+    private var defaultCommandKeys: Set<String> {
         Set(defaultCommands.map { commandKey($0.name) })
     }
 
-    static func normalizedNameForInput(_ name: String) -> String {
+    func normalizedNameForInput(_ name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return String(trimmed.drop { $0 == "/" })
     }
 
-    private static func commandKey(_ name: String) -> String {
+    private func commandKey(_ name: String) -> String {
         normalizedNameForInput(name).lowercased()
     }
 
-    static func namesMatch(_ lhs: String, _ rhs: String) -> Bool {
+    func namesMatch(_ lhs: String, _ rhs: String) -> Bool {
         commandKey(lhs) == commandKey(rhs)
     }
 
-    private static func sanitizedCustomCommands(from commands: [SlashCommand]) -> [SlashCommand] {
+    private func sanitizedCustomCommands(from commands: [SlashCommand]) -> [SlashCommand] {
         var result: [SlashCommand] = []
         for command in commands {
             var sanitized = command
@@ -216,7 +125,7 @@ public enum SlashCommandRegistry {
         return result
     }
 
-    private static func sanitizedModifiedDefaults(from commands: [String: SlashCommand]) -> [String: SlashCommand] {
+    private func sanitizedModifiedDefaults(from commands: [String: SlashCommand]) -> [String: SlashCommand] {
         let byKey = Dictionary(commands.map { (commandKey($0.key), $0.value) }, uniquingKeysWith: { _, last in last })
         var result: [String: SlashCommand] = [:]
         for defaultCommand in defaultCommands {
@@ -229,7 +138,7 @@ public enum SlashCommandRegistry {
         return result
     }
 
-    private static func normalizedStore(_ store: CustomCommandStore) -> CustomCommandStore {
+    private func normalizedStore(_ store: CustomCommandStore) -> CustomCommandStore {
         var normalized = store
         normalized.customCommands = sanitizedCustomCommands(from: store.customCommands)
         normalized.modifiedDefaults = sanitizedModifiedDefaults(from: store.modifiedDefaults)
@@ -243,24 +152,20 @@ public enum SlashCommandRegistry {
 
     // MARK: - Persistence
 
-    private static var storeURL: URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport
+    private static var storageDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("Clarc")
-            .appendingPathComponent("custom_commands.json")
     }
 
-    private static func loadStore() -> CustomCommandStore {
-        let url = storeURL
-        guard let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode(CustomCommandStore.self, from: data)
-        else { return CustomCommandStore() }
-        return normalizedStore(decoded)
+    private static func loadStore(at url: URL) -> CustomCommandStore? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(CustomCommandStore.self, from: data)
     }
 
-    static func saveStore() {
+    private func saveStore() {
         do {
             store = normalizedStore(store)
+            refreshCommands()
             let url = storeURL
             let dir = url.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -273,32 +178,32 @@ public enum SlashCommandRegistry {
         }
     }
 
-    static func addCustomCommand(_ cmd: SlashCommand) {
+    func addCustomCommand(_ cmd: SlashCommand) {
         let custom = sanitizedCustomCommands(from: [cmd])
         guard let cmd = custom.first else { return }
         store.customCommands.removeAll { namesMatch($0.name, cmd.name) }
         store.customCommands.append(cmd)
-        invalidateCache()
         saveStore()
     }
 
-    static func replaceCustomCommand(name: String, with cmd: SlashCommand) {
+    func replaceCustomCommand(name: String, with cmd: SlashCommand) {
         let custom = sanitizedCustomCommands(from: [cmd])
         guard let cmd = custom.first else { return }
+        if store.disabledCommands.remove(commandKey(name)) != nil {
+            store.disabledCommands.insert(commandKey(cmd.name))
+        }
         store.customCommands.removeAll { namesMatch($0.name, name) || namesMatch($0.name, cmd.name) }
         store.customCommands.append(cmd)
-        invalidateCache()
         saveStore()
     }
 
-    static func removeCustomCommand(name: String) {
+    func removeCustomCommand(name: String) {
         store.customCommands.removeAll { namesMatch($0.name, name) }
         store.disabledCommands.remove(commandKey(name))
-        invalidateCache()
         saveStore()
     }
 
-    static func modifyDefault(originalName: String, modified: SlashCommand) {
+    func modifyDefault(originalName: String, modified: SlashCommand) {
         guard let original = originalDefault(name: originalName) else { return }
         var modified = modified
         modified.name = original.name
@@ -307,54 +212,51 @@ public enum SlashCommandRegistry {
         } else {
             store.modifiedDefaults[original.name] = modified
         }
-        invalidateCache()
         saveStore()
     }
 
-    static func hideDefault(name: String) {
+    func hideDefault(name: String) {
         // Default commands cannot be deleted or hidden. Use setEnabled for visibility in the picker.
     }
 
-    static func resetAllDefaults() {
+    func resetAllDefaults() {
         store.hiddenDefaults.removeAll()
         store.modifiedDefaults.removeAll()
-        invalidateCache()
         saveStore()
     }
 
-    static func isDefault(name: String) -> Bool {
+    func isDefault(name: String) -> Bool {
         defaultCommandKeys.contains(commandKey(name))
     }
 
-    static func isHidden(name: String) -> Bool {
+    func isHidden(name: String) -> Bool {
         false
     }
 
-    static func isModified(name: String) -> Bool {
+    func isModified(name: String) -> Bool {
         guard let original = originalDefault(name: name) else { return false }
         return store.modifiedDefaults[original.name] != nil
     }
 
-    static func isEnabled(name: String) -> Bool {
+    func isEnabled(name: String) -> Bool {
         !store.disabledCommands.contains(commandKey(name))
     }
 
-    static func setEnabled(name: String, _ enabled: Bool) {
+    func setEnabled(name: String, _ enabled: Bool) {
         let key = commandKey(name)
         if enabled {
             store.disabledCommands.remove(key)
         } else {
             store.disabledCommands.insert(key)
         }
-        invalidateCache()
         saveStore()
     }
 
-    static func originalDefault(name: String) -> SlashCommand? {
+    func originalDefault(name: String) -> SlashCommand? {
         defaultCommands.first { namesMatch($0.name, name) }
     }
 
-    static func customCommandExists(name: String, excluding excludedName: String? = nil) -> Bool {
+    func customCommandExists(name: String, excluding excludedName: String? = nil) -> Bool {
         store.customCommands.contains { command in
             guard namesMatch(command.name, name) else { return false }
             if let excludedName, namesMatch(command.name, excludedName) { return false }
@@ -362,13 +264,13 @@ public enum SlashCommandRegistry {
         }
     }
 
-    static var customCommandCount: Int {
+    var customCommandCount: Int {
         sanitizedCustomCommands(from: store.customCommands).count
     }
 
     // MARK: - Export / Import
 
-    static func exportCommands() -> Data? {
+    func exportCommands() -> Data? {
         let customOnly = sanitizedCustomCommands(from: store.customCommands)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -378,25 +280,17 @@ public enum SlashCommandRegistry {
         return Data((exportCommentHeader() + json + "\n").utf8)
     }
 
-    static func importCommands(from data: Data) -> Bool {
+    func importCommands(from data: Data) -> Bool {
         let jsonData = data.removingJSONComments()
         guard let imported = try? JSONDecoder().decode([SlashCommand].self, from: jsonData) else {
             return false
         }
-        var newStore = CustomCommandStore()
-        newStore.customCommands = sanitizedCustomCommands(from: imported)
-
-        let customKeys = Set(newStore.customCommands.map { commandKey($0.name) })
-        let validKeys = defaultCommandKeys.union(customKeys)
-        newStore.disabledCommands = Set(store.disabledCommands.map(commandKey).filter { validKeys.contains($0) })
-
-        store = normalizedStore(newStore)
-        invalidateCache()
+        store.customCommands = sanitizedCustomCommands(from: imported)
         saveStore()
         return true
     }
 
-    private static func exportCommentHeader() -> String {
+    private func exportCommentHeader() -> String {
         let commentLines = [
             String(localized: "Clarc slash command export file.", bundle: .module),
             String(localized: "Usage:", bundle: .module),
@@ -425,25 +319,16 @@ public enum SlashCommandRegistry {
         }.joined(separator: "\n") + "\n"
     }
 
-    static var enabledCommands: [SlashCommand] {
+    var enabledCommands: [SlashCommand] {
         commands.filter { isEnabled(name: $0.name) }
     }
 
-    public static let codexTerminalCommands: Set<String> = ["permissions", "review", "skills", "plugins", "mcp", "status", "diff", "compact", "plan", "resume", "fork"]
+    public func command(named name: String) -> SlashCommand? {
+        commands.first { $0.name == name } ?? commands.first { $0.aliases.contains(name) }
+    }
 
-    static func filtered(by query: String, usesCodex: Bool = false) -> [SlashCommand] {
-        let available: [SlashCommand]
-        if usesCodex {
-            let native: [SlashCommand] = [
-                .init(name: "codex", description: "Open the interactive Codex CLI"),
-                .init(name: "model", description: "Select a model"),
-                .init(name: "effort", description: "Select reasoning effort"),
-                .init(name: "fast", description: "Select response speed"),
-                .init(name: "new", description: "Start a new chat")
-            ]
-            let interactive = codexTerminalCommands.sorted().map { SlashCommand(name: $0, description: "Codex /" + $0, isInteractive: true) }
-            available = (native + interactive).filter { isEnabled(name: $0.name) } + enabledCommands.filter { !isDefault(name: $0.name) && !codexTerminalCommands.contains($0.name) && !native.map(\.name).contains($0.name) }
-        } else { available = enabledCommands }
+    func filtered(by query: String) -> [SlashCommand] {
+        let available = enabledCommands
         let q = query.lowercased().trimmingCharacters(in: .whitespaces)
         if q.isEmpty || q == "/" { return available }
         let search = q.hasPrefix("/") ? String(q.dropFirst()) : q
@@ -543,7 +428,7 @@ struct SlashCommandPopup: View {
     @State private var detailCommand: SlashCommand?
 
     private var filtered: [SlashCommand] {
-        SlashCommandRegistry.filtered(by: query, usesCodex: bridge.usesCodex)
+        SlashCommandRegistry.registry(for: ChatProvider(usesCodex: bridge.usesCodex)).filtered(by: query)
     }
 
     func showDetailForSelected() {
@@ -584,14 +469,16 @@ struct SlashCommandPopup: View {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(filtered.enumerated()), id: \.element.id) { index, cmd in
                                 commandRowButton(cmd, isSelected: index == selectedIndex)
-                                    .id(index)
+                                    .id(cmd.id)
                             }
                         }
                     }
                     .id(query)
                     .onChange(of: selectedIndex) { _, newValue in
+                        guard filtered.indices.contains(newValue) else { return }
+                        let commandID = filtered[newValue].id
                         withAnimation(.easeOut(duration: 0.1)) {
-                            proxy.scrollTo(newValue, anchor: .center)
+                            proxy.scrollTo(commandID, anchor: .center)
                         }
                     }
                 }
@@ -772,7 +659,7 @@ struct CommandMenuButton: View {
         .help("Commands")
         .popover(isPresented: $showUsagePopover, arrowEdge: .top) { UsagePopoverView() }
         .sheet(isPresented: $showCommandManager) {
-            SlashCommandManagerView()
+            SlashCommandManagerView(provider: ChatProvider(usesCodex: chatBridge.usesCodex))
         }
     }
 

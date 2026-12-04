@@ -319,7 +319,7 @@
 
 // Slash Commands
 "What are Slash Commands?" = "¿Qué son los comandos de barra?";
-"Type / in the input field to open a popup list of available commands. Slash commands let you quickly trigger Claude Code CLI operations without typing them manually." = "Escribe / en el campo de entrada para abrir una lista emergente de comandos disponibles. Los comandos de barra te permiten lanzar rápidamente operaciones de la CLI de Claude Code sin escribirlas manualmente.";
+"Type / to see commands enabled for the selected model. In Settings → Slash Commands, choose Claude or Codex to manage its list." = "Escribe / para ver los comandos activos del modelo seleccionado. En Ajustes → Comandos de barra, elige Claude o Codex para gestionar su lista.";
 "How to Use" = "Cómo usarlos";
 "Type / to open the popup, then continue typing to filter results. Use ↑/↓ to navigate." = "Escribe / para abrir el menú emergente y sigue escribiendo para filtrar los resultados. Usa ↑/↓ para navegar.";
 "Interactive Commands" = "Comandos interactivos";

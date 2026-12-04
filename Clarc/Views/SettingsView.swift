@@ -24,7 +24,7 @@ struct SettingsView: View {
                 }
                 .tag(1)
 
-            SlashCommandManagerView(isEmbedded: true)
+            SlashCommandManagerView(isEmbedded: true, provider: ChatProvider(usesCodex: appState.selectedModel.hasPrefix(CodexService.prefix)))
                 .tabItem {
                     Label("Slash Commands", systemImage: "terminal.fill")
                 }

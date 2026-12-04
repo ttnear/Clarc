@@ -319,7 +319,7 @@
 
 // Slash Commands
 "What are Slash Commands?" = "什麼是斜線指令？";
-"Type / in the input field to open a popup list of available commands. Slash commands let you quickly trigger Claude Code CLI operations without typing them manually." = "在輸入框中輸入 / 即可開啟可用指令的彈出清單。斜線指令讓你無需手動輸入即可快速觸發 Claude Code CLI 操作。";
+"Type / to see commands enabled for the selected model. In Settings → Slash Commands, choose Claude or Codex to manage its list." = "輸入 / 可檢視目前模型已啟用的指令。在設定的斜線指令中選擇 Claude 或 Codex，即可管理對應清單。";
 "How to Use" = "使用方法";
 "Type / to open the popup, then continue typing to filter results. Use ↑/↓ to navigate." = "輸入 / 開啟視窗，然後繼續輸入以篩選結果。使用 ↑/↓ 瀏覽。";
 "Interactive Commands" = "互動式指令";

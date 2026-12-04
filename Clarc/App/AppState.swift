@@ -1111,10 +1111,6 @@ final class AppState {
                 await launchTerminal(title: "Codex", in: window)
                 return true
             }
-            if SlashCommandRegistry.codexTerminalCommands.contains(command) {
-                await sendInteractiveCommand(text, in: window)
-                return true
-            }
         }
         switch command {
         case "fast":
@@ -1154,7 +1150,12 @@ final class AppState {
             }
             return true
         default:
-            return false
+            let provider = provider(for: window.sessionModel ?? selectedModel)
+            guard SlashCommandRegistry.registry(for: provider).command(named: command)?.isInteractive == true else {
+                return false
+            }
+            await sendInteractiveCommand(text, in: window)
+            return true
         }
     }
 
@@ -1164,17 +1165,7 @@ final class AppState {
         let trimmed = command.trimmingCharacters(in: .whitespaces)
         if await handleNativeSlashCommand(trimmed, in: window) { return }
 
-        let baseName = trimmed.split(separator: " ", maxSplits: 1)
-            .first.map { String($0.dropFirst()) } ?? ""
-
-        let isInteractive = SlashCommandRegistry.commands
-            .first { $0.name == baseName || $0.aliases.contains(baseName) }?.isInteractive ?? false
-
-        if isInteractive {
-            await sendInteractiveCommand(trimmed, in: window)
-        } else {
-            await sendPrompt(trimmed, in: window)
-        }
+        await sendPrompt(trimmed, in: window)
     }
 
     private func sendInteractiveCommand(_ command: String, in window: WindowState) async {

@@ -13,11 +13,14 @@ public struct SlashCommandManagerView: View {
     @State private var showImportResult = false
     @State private var importResultMessage = ""
     @State private var importSuccess = false
-    @State private var commandList: [SlashCommand] = SlashCommandRegistry.commands
+    @State private var provider: ChatProvider
+    private var registry: SlashCommandRegistry { .registry(for: provider) }
+    private var commandList: [SlashCommand] { registry.commands }
 
     public var isEmbedded: Bool = false
 
-    public init(isEmbedded: Bool = false) {
+    public init(isEmbedded: Bool = false, provider: ChatProvider = .claude) {
+        _provider = State(initialValue: provider)
         self.isEmbedded = isEmbedded
     }
 
@@ -38,6 +41,14 @@ public struct SlashCommandManagerView: View {
                 header
             }
             Divider()
+            Picker("Provider", selection: $provider) {
+                Text(verbatim: "Claude").tag(ChatProvider.claude)
+                Text(verbatim: "Codex").tag(ChatProvider.openAI)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 240)
+            .padding(.top, 10)
             searchBar
 
             if filteredCommands.isEmpty {
@@ -49,8 +60,9 @@ public struct SlashCommandManagerView: View {
         .focusable(false)
         .sheet(item: $editingCommand) { cmd in
             SlashCommandEditView(
+                registry: registry,
                 command: cmd,
-                isDefault: SlashCommandRegistry.isDefault(name: cmd.name),
+                isDefault: registry.isDefault(name: cmd.name),
                 onSave: { updated in
                     saveCommand(original: cmd, updated: updated)
                 },
@@ -61,6 +73,7 @@ public struct SlashCommandManagerView: View {
         }
         .sheet(isPresented: $isAddingNew) {
             SlashCommandEditView(
+                registry: registry,
                 command: nil,
                 isDefault: false,
                 onSave: { newCmd in
@@ -227,8 +240,8 @@ public struct SlashCommandManagerView: View {
 
     @ViewBuilder
     private func commandRow(_ cmd: SlashCommand) -> some View {
-        let isEnabled = SlashCommandRegistry.isEnabled(name: cmd.name)
-        let isDefaultCmd = SlashCommandRegistry.isDefault(name: cmd.name)
+        let isEnabled = registry.isEnabled(name: cmd.name)
+        let isDefaultCmd = registry.isDefault(name: cmd.name)
 
         Button {
             editingCommand = cmd
@@ -292,10 +305,9 @@ public struct SlashCommandManagerView: View {
             Spacer()
 
             Toggle(isOn: Binding(
-                get: { SlashCommandRegistry.isEnabled(name: cmd.name) },
+                get: { registry.isEnabled(name: cmd.name) },
                 set: { newValue in
-                    SlashCommandRegistry.setEnabled(name: cmd.name, newValue)
-                    refreshList()
+                    registry.setEnabled(name: cmd.name, newValue)
                 }
             )) { EmptyView() }
             .toggleStyle(.switch)
@@ -332,40 +344,32 @@ public struct SlashCommandManagerView: View {
 
     // MARK: - Actions
 
-    private func refreshList() {
-        commandList = SlashCommandRegistry.commands
-    }
-
     private func addCommand(_ cmd: SlashCommand) {
-        SlashCommandRegistry.addCustomCommand(cmd)
-        refreshList()
+        registry.addCustomCommand(cmd)
     }
 
     private func saveCommand(original: SlashCommand, updated: SlashCommand) {
-        if SlashCommandRegistry.isDefault(name: original.name) {
-            SlashCommandRegistry.modifyDefault(originalName: original.name, modified: updated)
+        if registry.isDefault(name: original.name) {
+            registry.modifyDefault(originalName: original.name, modified: updated)
         } else {
-            SlashCommandRegistry.replaceCustomCommand(name: original.name, with: updated)
+            registry.replaceCustomCommand(name: original.name, with: updated)
         }
-        refreshList()
     }
 
     private func deleteCommand(_ cmd: SlashCommand) {
-        guard !SlashCommandRegistry.isDefault(name: cmd.name) else { return }
-        SlashCommandRegistry.removeCustomCommand(name: cmd.name)
-        refreshList()
+        guard !registry.isDefault(name: cmd.name) else { return }
+        registry.removeCustomCommand(name: cmd.name)
     }
 
     private func resetDefaults() {
-        SlashCommandRegistry.resetAllDefaults()
-        refreshList()
+        registry.resetAllDefaults()
     }
 
     private func exportCommands() {
-        guard let data = SlashCommandRegistry.exportCommands() else { return }
+        guard let data = registry.exportCommands() else { return }
         let panel = NSSavePanel()
         panel.title = "Export Slash Commands"
-        panel.nameFieldStringValue = "slash_commands.json"
+        panel.nameFieldStringValue = provider == .openAI ? "codex_slash_commands.json" : "claude_slash_commands.json"
         panel.allowedContentTypes = [.json]
         panel.begin { response in
             if response == .OK, let url = panel.url {
@@ -379,16 +383,16 @@ public struct SlashCommandManagerView: View {
         panel.title = "Import Slash Commands"
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
+        let registry = self.registry
         panel.begin { response in
             guard response == .OK, let url = panel.url,
                   let data = try? Data(contentsOf: url) else { return }
             DispatchQueue.main.async {
-                if SlashCommandRegistry.importCommands(from: data) {
-                    refreshList()
+                if registry.importCommands(from: data) {
                     importSuccess = true
                     importResultMessage = String(
                         format: String(localized: "Imported %lld custom commands.", bundle: .module),
-                        SlashCommandRegistry.customCommandCount
+                        registry.customCommandCount
                     )
                 } else {
                     importSuccess = false
@@ -404,6 +408,7 @@ public struct SlashCommandManagerView: View {
 
 struct SlashCommandEditView: View {
     @Environment(\.dismiss) private var dismiss
+    let registry: SlashCommandRegistry
     let command: SlashCommand?
     let isDefault: Bool
     let onSave: (SlashCommand) -> Void
@@ -416,15 +421,15 @@ struct SlashCommandEditView: View {
     @State private var isInteractive: Bool = false
 
     private var isEditing: Bool { command != nil }
-    private var normalizedName: String { SlashCommandRegistry.normalizedNameForInput(name) }
+    private var normalizedName: String { registry.normalizedNameForInput(name) }
 
     private var hasNameConflict: Bool {
         guard !normalizedName.isEmpty else { return false }
-        if isEditing, let command, SlashCommandRegistry.namesMatch(normalizedName, command.name) {
+        if isEditing, let command, registry.namesMatch(normalizedName, command.name) {
             return false
         }
-        if SlashCommandRegistry.isDefault(name: normalizedName) { return true }
-        return SlashCommandRegistry.customCommandExists(name: normalizedName, excluding: command?.name)
+        if registry.isDefault(name: normalizedName) { return true }
+        return registry.customCommandExists(name: normalizedName, excluding: command?.name)
     }
 
     private var isValid: Bool {
@@ -548,7 +553,7 @@ struct SlashCommandEditView: View {
             HStack {
                 if isEditing && isDefault {
                     Button {
-                        if let original = SlashCommandRegistry.originalDefault(name: command!.name) {
+                        if let original = registry.originalDefault(name: command!.name) {
                             onSave(original)
                         }
                         dismiss()

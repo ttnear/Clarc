@@ -413,7 +413,7 @@ enum ManualTopic: String, CaseIterable, Identifiable {
             [
                 ManualSection(
                     title: "What are Slash Commands?",
-                    body: "Type / in the input field to open a popup list of available commands. Slash commands let you quickly trigger Claude Code CLI operations without typing them manually."
+                    body: "Type / to see commands enabled for the selected model. In Settings → Slash Commands, choose Claude or Codex to manage its list."
                 ),
                 ManualSection(
                     title: "How to Use",

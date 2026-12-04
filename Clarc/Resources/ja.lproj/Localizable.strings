@@ -319,7 +319,7 @@
 
 // Slash Commands
 "What are Slash Commands?" = "スラッシュコマンドとは？";
-"Type / in the input field to open a popup list of available commands. Slash commands let you quickly trigger Claude Code CLI operations without typing them manually." = "入力欄に / を入力すると、利用可能なコマンドのポップアップ一覧が開きます。スラッシュコマンドを使うと、Claude Code CLI の操作を素早く実行できます。";
+"Type / to see commands enabled for the selected model. In Settings → Slash Commands, choose Claude or Codex to manage its list." = "入力欄に / を入力すると、選択中のモデルで有効なコマンドが表示されます。設定のスラッシュコマンドで Claude または Codex を選び、一覧を管理できます。";
 "How to Use" = "使い方";
 "Type / to open the popup, then continue typing to filter results. Use ↑/↓ to navigate." = "/ を入力してポップアップを開き、入力を続けると結果がフィルタリングされます。↑/↓ でたどってください。";
 "Interactive Commands" = "インタラクティブコマンド";

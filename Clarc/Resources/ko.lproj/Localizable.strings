@@ -319,7 +319,7 @@
 
 // Slash Commands
 "What are Slash Commands?" = "슬래시 커맨드란?";
-"Type / in the input field to open a popup list of available commands. Slash commands let you quickly trigger Claude Code CLI operations without typing them manually." = "입력창에 /를 입력하면 사용 가능한 커맨드 팝업 목록이 열립니다. 슬래시 커맨드를 사용하면 Claude Code CLI 작업을 빠르게 실행할 수 있습니다.";
+"Type / to see commands enabled for the selected model. In Settings → Slash Commands, choose Claude or Codex to manage its list." = "입력창에 /를 입력하면 선택한 모델에서 켜 둔 명령이 표시됩니다. 설정 → 슬래시 명령에서 Claude 또는 Codex를 선택해 목록을 관리하세요.";
 "How to Use" = "사용 방법";
 "Type / to open the popup, then continue typing to filter results. Use ↑/↓ to navigate." = "/를 입력하여 팝업을 열고 계속 입력하면 결과가 필터링됩니다. ↑/↓로 탐색하세요.";
 "Interactive Commands" = "인터랙티브 커맨드";

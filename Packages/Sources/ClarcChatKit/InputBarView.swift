@@ -56,6 +56,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
             .padding(.horizontal, ClaudeTheme.conversationInset)
             .padding(.top, 6)
             .padding(.bottom, 12)
+            .onChange(of: chatBridge.usesCodex) { slashSelectedIndex = 0 }
             .sheet(item: $slashDetailCommand) { cmd in CommandDetailSheet(command: cmd) }
             .sheet(item: $textPreviewAttachment) { attachment in TextPreviewSheet(attachment: attachment) }
             .onDrop(of: [.fileURL, .image], isTargeted: $isDragOver) { providers in
@@ -73,6 +74,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
                             onSelect: { cmd in selectSlashCommand(cmd) },
                             selectedIndex: $slashSelectedIndex
                         )
+                        .id(chatBridge.usesCodex)
                         .transition(.offset(y: 10).combined(with: .opacity))
                     }
                     if showAtFilePopup && !atFileFilteredEntries.isEmpty {
@@ -500,7 +502,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
     }
 
     private var slashFilteredCommands: [SlashCommand] {
-        SlashCommandRegistry.filtered(by: slashQuery, usesCodex: chatBridge.usesCodex)
+        SlashCommandRegistry.registry(for: ChatProvider(usesCodex: chatBridge.usesCodex)).filtered(by: slashQuery)
     }
 
     private var userMessageHistory: [String] {
