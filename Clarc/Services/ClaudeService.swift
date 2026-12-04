@@ -216,6 +216,29 @@ actor ClaudeService {
 
     /// Run `/context` for a session and parse the used percentage.
     /// Returns nil if the session has no context info or parsing fails.
+    func completedReply(sessionID: String, cwd: String, marker: String) async -> String? {
+        let url = await cliStore.directory(forCwd: cwd).appendingPathComponent(sessionID + ".jsonl")
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        var matched = false
+        var final: String?
+        for line in data.split(separator: 10) {
+            guard let row = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  row["sessionId"] as? String == sessionID, row["isSidechain"] as? Bool != true,
+                  let message = row["message"] as? [String: Any] else { continue }
+            let blocks = message["content"] as? [[String: Any]] ?? []
+            if row["type"] as? String == "user" {
+                if blocks.first?["type"] as? String == "tool_result" { continue }
+                let text = message["content"] as? String ?? blocks.first?["text"] as? String
+                matched = text?.hasPrefix(marker) == true
+                final = nil
+            } else if matched, row["type"] as? String == "assistant" {
+                final = message["stop_reason"] as? String == "end_turn" && row["isApiErrorMessage"] as? Bool != true
+                    ? blocks.compactMap { $0["text"] as? String }.joined(separator: "\n") : nil
+            }
+        }
+        return final
+    }
+
     func fetchContextPercentage(sessionId: String, cwd: String) async -> Double? {
         guard let binary = await findClaudeBinary() else { return nil }
         do {
@@ -271,6 +294,77 @@ actor ClaudeService {
         return version
     }
 
+    // MARK: - Model Catalog
+
+    struct Model: Decodable {
+        let value: String
+        let displayName: String
+        let description: String?
+        let resolvedModel: String?
+        let supportsEffort: Bool?
+        let supportedEffortLevels: [String]?
+        let supportsFastMode: Bool?
+    }
+
+    private struct ModelCatalogResponse: Decodable {
+        struct Response: Decodable {
+            struct Payload: Decodable { let models: [Model] }
+            let request_id: String
+            let subtype: String
+            let response: Payload?
+        }
+
+        let type: String
+        let response: Response
+    }
+
+    /// Read CLI metadata without starting a model turn or persisting a session.
+    func models(binary: String) async throws -> [Model] {
+        let process = Process()
+        let input = Pipe()
+        let output = Pipe()
+        let requestID = UUID().uuidString
+        let request = #"{"type":"control_request","request_id":"\#(requestID)","request":{"subtype":"initialize"}}"#
+
+        process.executableURL = URL(fileURLWithPath: binary)
+        process.arguments = [
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+            "--verbose", "--no-session-persistence", "--setting-sources", "user",
+            "--settings", #"{"disableAllHooks":true}"#, "--no-chrome",
+            "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#,
+            "--disable-slash-commands",
+        ]
+        process.currentDirectoryURL = URL(fileURLWithPath: "/", isDirectory: true)
+        process.environment = await resolvedEnvironment()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+
+        // Queue the initialize request and EOF before launch. No user message is sent.
+        try input.fileHandleForWriting.write(contentsOf: Data((request + "\n").utf8))
+        try input.fileHandleForWriting.close()
+        try process.run()
+        let timeout = Task.detached {
+            try await Task.sleep(for: .seconds(10))
+            if process.isRunning { process.terminate() }
+        }
+        defer {
+            timeout.cancel()
+            if process.isRunning { process.terminate() }
+        }
+
+        let decoder = JSONDecoder()
+        for try await line in output.fileHandleForReading.bytes.lines {
+            guard let message = try? decoder.decode(ModelCatalogResponse.self, from: Data(line.utf8)),
+                  message.type == "control_response", message.response.request_id == requestID else { continue }
+            guard message.response.subtype == "success", let payload = message.response.response else { break }
+            var seen = Set<String>()
+            return payload.models.filter { !$0.value.isEmpty && seen.insert($0.value).inserted }
+        }
+        logger.warning("Claude CLI did not return a model catalog")
+        return []
+    }
+
     // MARK: - Send (spawn + stream)
 
     /// Spawn the CLI and return a stream of parsed events.
@@ -285,6 +379,7 @@ actor ClaudeService {
         prompt: String,
         cwd: String,
         sessionId: String? = nil,
+        newSessionID: String? = nil,
         model: String? = nil,
         effort: String? = nil,
         hookSettingsPath: String? = nil,
@@ -313,6 +408,7 @@ actor ClaudeService {
                         prompt: prompt,
                         cwd: cwd,
                         sessionId: sessionId,
+                        newSessionID: newSessionID,
                         model: model,
                         effort: effort,
                         hookSettingsPath: hookSettingsPath,
@@ -427,6 +523,7 @@ actor ClaudeService {
     /// `--input-format stream-json`.
     private func buildArguments(
         sessionId: String?,
+        newSessionID: String?,
         model: String?,
         effort: String?,
         hookSettingsPath: String?,
@@ -462,6 +559,7 @@ actor ClaudeService {
             args += ["--settings", hookSettingsPath]
         }
 
+        if let newSessionID { args += ["--session-id", newSessionID] }
         if let sessionId {
             args += ["--resume", sessionId]
         }
@@ -487,6 +585,7 @@ actor ClaudeService {
         prompt: String,
         cwd: String,
         sessionId: String?,
+        newSessionID: String?,
         model: String?,
         effort: String? = nil,
         hookSettingsPath: String?,
@@ -504,6 +603,7 @@ actor ClaudeService {
         proc.executableURL = URL(fileURLWithPath: binary)
         proc.arguments = buildArguments(
             sessionId: sessionId,
+            newSessionID: newSessionID,
             model: model,
             effort: effort,
             hookSettingsPath: hookSettingsPath,

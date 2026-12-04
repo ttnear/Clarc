@@ -52,63 +52,63 @@ struct MainView: View {
             detailContent
         }
         .background {
-                    Button("") {
-                        columnVisibility = (columnVisibility == .all) ? .detailOnly : .all
+            Button("") {
+                columnVisibility = (columnVisibility == .all) ? .detailOnly : .all
+            }
+            .keyboardShortcut("3", modifiers: .command)
+            .hidden()
+        }
+        .id(appState.themeRevision)
+        .onChange(of: windowState.showInspector) { _, isShowing in
+            if isShowing, !inspectorStarted { inspectorStarted = true }
+        }
+        .onChange(of: appState.focusMode) { _, newValue in
+            windowState.focusMode = newValue
+        }
+        .onAppear {
+            windowState.focusMode = appState.focusMode
+        }
+        .navigationTitle({
+            let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+            let base = "Clarc(\(appVersion))"
+            if (windowState.sessionModel ?? appState.selectedModel).hasPrefix(CodexService.prefix) { return base + " — Codex" }
+            if let cliVersion = appState.claudeVersion {
+                return "\(base) — CC \(cliVersion)"
+            }
+            return base
+        }())
+        .toolbar {
+            if columnVisibility != .detailOnly {
+                ToolbarItemGroup(placement: .confirmationAction) {
+                    Button {
+                        showGitHubSheet = true
+                    } label: {
+                        Image("GitHubMark")
+                            .resizable()
+                            .frame(width: 18, height: 18)
+                            .foregroundStyle(ClaudeTheme.textSecondary)
                     }
-                    .keyboardShortcut("3", modifiers: .command)
-                    .hidden()
-                }
-                .id(appState.themeRevision)
-                .onChange(of: windowState.showInspector) { _, isShowing in
-                    if isShowing, !inspectorStarted { inspectorStarted = true }
-                }
-                .onChange(of: appState.focusMode) { _, newValue in
-                    windowState.focusMode = newValue
-                }
-                .onAppear {
-                    windowState.focusMode = appState.focusMode
-                }
-                .navigationTitle({
-                    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-                    let base = "Clarc(\(appVersion))"
-                    if (windowState.sessionModel ?? appState.selectedModel).hasPrefix(CodexService.prefix) { return base + " — Codex" }
-                    if let cliVersion = appState.claudeVersion {
-                        return "\(base) — CC \(cliVersion)"
-                    }
-                    return base
-                }())
-                .toolbar {
-                    if columnVisibility != .detailOnly {
-                        ToolbarItemGroup(placement: .confirmationAction) {
-                            Button {
-                                showGitHubSheet = true
-                            } label: {
-                                Image("GitHubMark")
-                                    .resizable()
-                                    .frame(width: 18, height: 18)
-                                    .foregroundStyle(ClaudeTheme.textSecondary)
-                            }
-                            .help(appState.isLoggedIn ? "Manage GitHub Repos" : "Connect GitHub")
+                    .help(appState.isLoggedIn ? "Manage GitHub Repos" : "Connect GitHub")
 
-                            Button {
-                                showFilePicker = true
-                            } label: {
-                                Image(systemName: "plus")
-                                    .font(.system(size: ClaudeTheme.size(16)))
-                                    .foregroundStyle(ClaudeTheme.textSecondary)
-                            }
-                            .help("Add Project")
-                            .fileImporter(
-                                isPresented: $showFilePicker,
-                                allowedContentTypes: [.folder],
-                                allowsMultipleSelection: false
-                            ) { result in
-                                handleFolderSelection(result)
-                            }
-                        }
-                    
+                    Button {
+                        showFilePicker = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: ClaudeTheme.size(16)))
+                            .foregroundStyle(ClaudeTheme.textSecondary)
+                    }
+                    .help("Add Project")
+                    .fileImporter(
+                        isPresented: $showFilePicker,
+                        allowedContentTypes: [.folder],
+                        allowsMultipleSelection: false
+                    ) { result in
+                        handleFolderSelection(result)
                     }
                 }
+
+            }
+        }
     }
 
     // MARK: - Sidebar
@@ -152,7 +152,7 @@ struct MainView: View {
     @Environment(\.openWindow) private var openWindow
 
     private var chatToolbarArea: some View {
-        HStack(spacing: 12) {
+        ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     // isSelected is computed here and passed as a value so ProjectTabButton.body
@@ -165,15 +165,17 @@ struct MainView: View {
                             projectToRename: $projectToRename,
                             renameText: $renameText
                         )
+                        .id(project.id)
                     }
                 }
             }
-
-            Spacer()
+            .onChange(of: windowState.selectedProject?.id, initial: true) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(ClaudeTheme.surfaceElevated)
+        .background(ClaudeTheme.sidebarBackground)
         .confirmationDialog(
             "Delete \"\(projectToDelete?.name ?? "")\"?",
             isPresented: Binding(
@@ -259,13 +261,13 @@ struct MainView: View {
         }
         .sheet(item: Bindable(windowState).inspectorFile) { file in
             FileInspectorView(filePath: file.path, fileName: file.name)
-                .frame(minWidth: 1000, idealWidth: 1400, maxWidth: 1920,
-                       minHeight: 600, idealHeight: 1000, maxHeight: 1200)
+                .frame(minWidth: 580, idealWidth: 960, maxWidth: 1920,
+                       minHeight: 360, idealHeight: 640, maxHeight: 1200)
         }
         .sheet(item: Bindable(windowState).diffFile) { file in
             FileDiffView(filePath: file.path, fileName: file.name, editHunks: file.editHunks)
-                .frame(minWidth: 1000, idealWidth: 1400, maxWidth: 1920,
-                       minHeight: 600, idealHeight: 1000, maxHeight: 1200)
+                .frame(minWidth: 580, idealWidth: 960, maxWidth: 1920,
+                       minHeight: 360, idealHeight: 640, maxHeight: 1200)
         }
         .alert("Error", isPresented: Bindable(windowState).showError) {
             Button("OK", role: .cancel) {}
@@ -350,15 +352,16 @@ struct ProjectTabButton: View {
                     .font(.system(size: ClaudeTheme.size(13), weight: .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(isSelected ? ClaudeTheme.textOnAccent : ClaudeTheme.textSecondary)
+            .foregroundStyle(isSelected ? ClaudeTheme.textPrimary : ClaudeTheme.textSecondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(
-                isSelected ? ClaudeTheme.accent : ClaudeTheme.surfaceSecondary,
+                isSelected ? ClaudeTheme.surfaceTertiary : Color.clear,
                 in: RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall)
             )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onTapGesture(count: 2) {
             openWindow(id: "project-window", value: ProjectWindowValue(projectId: project.id, instanceId: UUID()))
         }
@@ -397,15 +400,17 @@ struct InspectorTabControl: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .contentShape(Rectangle())
-                        .foregroundStyle(selection == tab ? ClaudeTheme.textOnAccent : ClaudeTheme.textSecondary)
+                        .foregroundStyle(selection == tab ? ClaudeTheme.textPrimary : ClaudeTheme.textSecondary)
                         .background(
-                            selection == tab ? ClaudeTheme.accent : Color.clear,
+                            selection == tab ? ClaudeTheme.inputBackground : Color.clear,
                             in: RoundedRectangle(cornerRadius: 6)
                         )
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == tab ? .isSelected : [])
             }
         }
+        .padding(2)
         .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall))
     }
 }
@@ -440,7 +445,7 @@ struct InspectorPanel: View {
 
     var body: some View {
         content
-            .background(ClaudeTheme.surfaceElevated)
+            .background(ClaudeTheme.sidebarBackground)
             .modifier(InspectorPositionModifier(position: position, visible: windowState.showInspector))
             .onChange(of: windowState.inspectorTab) { _, newTab in
                 if !showBoth { bumpFocus(for: newTab) }
@@ -497,9 +502,13 @@ struct InspectorPanel: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(ClaudeTheme.codeBackground)
                         .opacity(windowState.inspectorTab == .terminal ? 1 : 0)
+                        .allowsHitTesting(windowState.inspectorTab == .terminal)
+                        .accessibilityHidden(windowState.inspectorTab != .terminal)
                     memoView
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .opacity(windowState.inspectorTab == .memo ? 1 : 0)
+                        .allowsHitTesting(windowState.inspectorTab == .memo)
+                        .accessibilityHidden(windowState.inspectorTab != .memo)
                 }
             }
         }
@@ -620,13 +629,14 @@ struct ClaudeSegmentedControl: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 5)
                     .contentShape(Rectangle())
-                    .foregroundStyle(selection == tab ? ClaudeTheme.textOnAccent : ClaudeTheme.textSecondary)
+                    .foregroundStyle(selection == tab ? ClaudeTheme.textPrimary : ClaudeTheme.textSecondary)
                     .background(
-                        selection == tab ? ClaudeTheme.accent : Color.clear,
+                        selection == tab ? ClaudeTheme.inputBackground : Color.clear,
                         in: RoundedRectangle(cornerRadius: 6)
                     )
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == tab ? .isSelected : [])
             }
         }
         .padding(2)
@@ -671,15 +681,86 @@ struct SidebarTabShortcuts: View {
 
 // MARK: - Shared Chat UI Components
 
-private func effortDisplayName(_ effort: String) -> String {
+func effortDisplayName(_ effort: String) -> String {
     switch effort {
     case "low": return "Low"
     case "medium": return "Medium"
     case "high": return "High"
-    case "xhigh": return "XHigh"
+    case "xhigh": return "Extra High"
     case "max": return "Max"
     case "ultracode": return "Ultracode"
     default: return effort.capitalized
+    }
+}
+
+private struct ClaudeUltracodeToggle: View {
+    @Environment(AppState.self) private var appState
+    @Environment(WindowState.self) private var windowState
+    let model: String
+
+    var body: some View {
+        if appState.supportsUltracode(for: model) {
+            Toggle("Ultracode", isOn: Binding(
+                get: { windowState.sessionEffort == "ultracode" },
+                set: { appState.setSessionEffort($0 ? "ultracode" : nil, in: windowState) }
+            ))
+            .help("Multi-agent workflows with xhigh reasoning")
+        }
+    }
+}
+
+struct ModelSpeedPicker: View {
+    @Environment(AppState.self) private var appState
+    let model: String
+
+    var placement: ChatToolbarControlsPlacement?
+
+    var body: some View {
+        if let fast = appState.claudeFastMode(for: model) {
+            speedControl(title: fast ? "Fast" : "Standard") {
+                Picker("Speed", selection: Binding(get: { fast }, set: { appState.setClaudeFastMode($0, for: model) })) {
+                    Text("Standard").tag(false)
+                    Text("Fast").tag(true)
+                }
+            }
+        } else if let entry = appState.codexModel(for: model), !entry.serviceTiers.isEmpty {
+            let speed = appState.speed(for: model)
+            let title = speed == "default" ? "Standard" : entry.serviceTiers.first { $0.id == speed }?.name ?? "Default Speed"
+            speedControl(title: title) {
+                Picker("Speed", selection: Binding(
+                    get: { appState.speed(for: model) },
+                    set: { appState.setSpeed($0, for: model) }
+                )) {
+                    Text("Default Speed").tag(nil as String?)
+                    Text("Standard").tag(Optional("default"))
+                    ForEach(entry.serviceTiers) { tier in
+                        Text(tier.name).tag(Optional(tier.id))
+                            .help(tier.description)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func speedControl(title: String, @ViewBuilder picker: () -> some View) -> some View {
+        if let placement {
+            Menu {
+                Section("Speed") {
+                    picker().pickerStyle(.inline).labelsHidden()
+                }
+            } label: {
+                switch placement {
+                case .composer: ComposerControlLabel(title: title, isAccent: false)
+                case .toolbar: ToolbarChipLabel(title: title)
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Speed")
+        } else {
+            picker().pickerStyle(.menu).fixedSize()
+        }
     }
 }
 
@@ -701,54 +782,80 @@ struct ChatToolbarControls: View {
     private var effectiveMode: PermissionMode { windowState.sessionPermissionMode ?? appState.defaultPermissionMode(for: effectiveModel) }
     private var effectiveModel: String { windowState.sessionModel ?? appState.selectedModel }
 
+    private var effortTitle: String {
+        let effort = appState.validatedEffort(windowState.sessionEffort, for: effectiveModel)
+            ?? appState.defaultEffort(for: effectiveModel)
+        return effort.map(effortDisplayName) ?? "Auto Effort"
+    }
+
     var body: some View {
-        HStack(spacing: placement == .composer ? 8 : 4) {
-            if placement == .composer {
-                Spacer(minLength: 12)
+        if placement == .composer {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { controlMenus }
+                    .fixedSize()
+                Menu {
+                    controlMenus
+                } label: {
+                    Label(appState.modelDisplayName(effectiveModel), systemImage: "slider.horizontal.3")
+                        .lineLimit(1)
+                }
+                .menuStyle(.borderlessButton)
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        } else {
+            HStack(spacing: 4) { controlMenus }
+        }
+    }
 
-            Menu {
-                Section("Permission Mode") {
-                    ForEach(PermissionMode.allCases, id: \.self) { mode in
-                        Button {
-                            appState.setSessionPermissionMode(mode, in: windowState)
-                        } label: {
-                            Text(LocalizedStringKey(mode.displayName))
-                            if effectiveMode == mode { Image(systemName: "checkmark") }
-                        }
+    @ViewBuilder
+    private var controlMenus: some View {
+        Menu {
+            Section("Permission Mode") {
+                ForEach(PermissionMode.allCases, id: \.self) { mode in
+                    Button {
+                        appState.setSessionPermissionMode(mode, in: windowState)
+                    } label: {
+                        Text(LocalizedStringKey(mode.displayName))
+                        if effectiveMode == mode { Image(systemName: "checkmark") }
                     }
                 }
-            } label: {
-                controlLabel(
-                    title: effectiveMode.displayName,
-                    isAccent: placement == .composer
-                )
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Permission mode: \(effectiveMode.displayName)")
+        } label: {
+            controlLabel(
+                title: effectiveMode.displayName,
+                isAccent: placement == .composer
+            )
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Permission mode: \(effectiveMode.displayName)")
 
-            Menu {
-                Section("Model Picker") {
-                    ForEach(appState.availableModels, id: \.self) { model in
-                        Button {
-                            appState.setSessionModel(model, in: windowState)
-                        } label: {
-                            Text(AppState.modelDisplayName(model))
-                            if effectiveModel == model { Image(systemName: "checkmark") }
-                        }
+        Menu {
+            Section("Model Picker") {
+                Picker("Model Picker", selection: Binding(
+                    get: { effectiveModel },
+                    set: { appState.setSessionModel($0, in: windowState) }
+                )) {
+                    let models = appState.availableModels
+                    ForEach(models.contains(effectiveModel) ? models : [effectiveModel] + models, id: \.self) { model in
+                        Label { Text(appState.modelDisplayName(model)) } icon: { appState.provider(for: model).image }
+                            .tag(model)
                     }
                 }
-            } label: {
-                controlLabel(
-                    title: AppState.modelDisplayName(effectiveModel),
-                    isAccent: false
-                )
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Model: \(AppState.modelDisplayName(effectiveModel))")
+        } label: {
+            controlLabel(
+                title: appState.modelDisplayName(effectiveModel),
+                isAccent: false, provider: appState.provider(for: effectiveModel)
+            )
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Model: \(appState.modelDisplayName(effectiveModel))")
 
+        if !appState.efforts(for: effectiveModel).isEmpty {
             Menu {
                 Section("Effort Picker") {
                     Button {
@@ -767,38 +874,43 @@ struct ChatToolbarControls: View {
                         }
                     }
                 }
+                ClaudeUltracodeToggle(model: effectiveModel)
             } label: {
                 controlLabel(
-                    title: windowState.sessionEffort.map { effortDisplayName($0) } ?? "Auto Effort",
+                    title: effortTitle,
                     isAccent: false
                 )
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("Effort level: \(windowState.sessionEffort.map { effortDisplayName($0) } ?? "Auto Effort")")
+            .help("Effort level: \(effortTitle)")
         }
-        .frame(maxWidth: placement == .composer ? .infinity : nil, alignment: .leading)
+        ModelSpeedPicker(model: effectiveModel, placement: placement)
     }
 
     @ViewBuilder
-    private func controlLabel(title: String, isAccent: Bool) -> some View {
+    private func controlLabel(title: String, isAccent: Bool, provider: ChatProvider? = nil) -> some View {
         switch placement {
         case .toolbar:
-            ToolbarChipLabel(title: title)
+            ToolbarChipLabel(title: title, provider: provider)
         case .composer:
-            ComposerControlLabel(title: title, isAccent: isAccent)
+            ComposerControlLabel(title: title, isAccent: isAccent, provider: provider)
         }
     }
 }
 
 struct ToolbarChipLabel: View {
     let title: String
+    var provider: ChatProvider? = nil
 
     @State private var isHovered = false
 
     var body: some View {
-        Text(LocalizedStringKey(title))
-            .font(.system(size: ClaudeTheme.size(12), weight: .medium))
+        HStack(spacing: 5) {
+            if let provider { ProviderMark(provider, size: ClaudeTheme.size(13)) }
+            Text(LocalizedStringKey(title))
+                .font(.system(size: ClaudeTheme.size(12), weight: .medium))
+        }
         .foregroundStyle(ClaudeTheme.textSecondary)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -819,11 +931,13 @@ struct ToolbarChipLabel: View {
 struct ComposerControlLabel: View {
     let title: String
     let isAccent: Bool
+    var provider: ChatProvider? = nil
 
     @State private var isHovered = false
 
     var body: some View {
         HStack(spacing: 6) {
+            if let provider { ProviderMark(provider, size: ClaudeTheme.size(15)) }
             Text(LocalizedStringKey(title))
                 .font(.system(size: ClaudeTheme.size(13), weight: .medium))
                 .lineLimit(1)
@@ -904,12 +1018,13 @@ struct ModelPickerSheet: View {
                     VStack(spacing: 8) {
                         ForEach(appState.availableModels.indices, id: \.self) { index in
                             let model = appState.availableModels[index]
-                            HStack(alignment: .top) {
+                            HStack(alignment: .top, spacing: 10) {
+                                ProviderMark(appState.provider(for: model), size: ClaudeTheme.size(16))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(AppState.modelDisplayName(model))
+                                    Text(appState.modelDisplayName(model))
                                         .font(.system(size: ClaudeTheme.size(13), weight: .medium))
                                         .foregroundStyle(ClaudeTheme.textPrimary)
-                                    let description = AppState.modelDescription(model)
+                                    let description = appState.modelDescription(model)
                                     if !description.isEmpty {
                                         Text(description)
                                             .font(.system(size: ClaudeTheme.size(11)))
@@ -957,6 +1072,7 @@ struct ModelPickerSheet: View {
             return .handled
         }
         .onKeyPress(.return) {
+            guard appState.availableModels.indices.contains(selectedIndex) else { return .ignored }
             appState.setSessionModel(appState.availableModels[selectedIndex], in: windowState)
             dismiss()
             return .handled
@@ -968,6 +1084,9 @@ struct ModelPickerSheet: View {
         .onAppear {
             selectedIndex = appState.availableModels.firstIndex(of: effectiveModel) ?? 0
             DispatchQueue.main.async { isFocused = true }
+        }
+        .onChange(of: appState.availableModels) {
+            selectedIndex = appState.availableModels.firstIndex(of: effectiveModel) ?? 0
         }
     }
 }
@@ -997,16 +1116,18 @@ struct EffortPickerSheet: View {
                     let effort = items[index]
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(effort.map { effortDisplayName($0) } ?? "Auto")
+                            Text(LocalizedStringKey(effort.map(effortDisplayName) ?? "Auto"))
                                 .foregroundStyle(ClaudeTheme.textPrimary)
-                            if effort == "max" {
-                                Text("Current session only")
-                                    .font(.caption2)
-                                    .foregroundStyle(ClaudeTheme.textTertiary)
-                            } else if effort == "ultracode" {
-                                Text("Multi-agent workflows with xhigh reasoning")
-                                    .font(.caption2)
-                                    .foregroundStyle(ClaudeTheme.textTertiary)
+                            if let model = appState.codexModel(for: windowState.sessionModel ?? appState.selectedModel) {
+                                if let effort, let description = model.effortDescriptions[effort] {
+                                    Text(LocalizedStringKey(description))
+                                        .font(.caption2)
+                                        .foregroundStyle(ClaudeTheme.textTertiary)
+                                } else if effort == nil, let level = appState.defaultEffort(for: windowState.sessionModel ?? appState.selectedModel) ?? model.defaultEffort {
+                                    Text(LocalizedStringKey(effortDisplayName(level)))
+                                        .font(.caption2)
+                                        .foregroundStyle(ClaudeTheme.textTertiary)
+                                }
                             }
                         }
                         Spacer()
@@ -1026,6 +1147,9 @@ struct EffortPickerSheet: View {
                 }
             }
 
+            ClaudeUltracodeToggle(model: windowState.sessionModel ?? appState.selectedModel)
+            ModelSpeedPicker(model: windowState.sessionModel ?? appState.selectedModel)
+
             Text("↑↓ Select  ↵ Confirm  esc Cancel")
                 .font(.caption)
                 .foregroundStyle(ClaudeTheme.textTertiary)
@@ -1044,6 +1168,7 @@ struct EffortPickerSheet: View {
             return .handled
         }
         .onKeyPress(.return) {
+            guard items.indices.contains(selectedIndex) else { return .ignored }
             appState.setSessionEffort(items[selectedIndex], in: windowState)
             dismiss()
             return .handled

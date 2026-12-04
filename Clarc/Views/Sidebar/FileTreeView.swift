@@ -30,7 +30,6 @@ struct FileTreeView: View {
                 Text("Files")
                     .font(.system(size: ClaudeTheme.size(12), weight: .semibold))
                     .foregroundStyle(ClaudeTheme.textTertiary)
-                    .textCase(.uppercase)
 
                 Spacer()
 
@@ -101,8 +100,8 @@ struct FileTreeView: View {
                 .padding(.vertical, 6)
                 .background(ClaudeTheme.inputBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, 8)
-                .padding(.bottom, 4)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
                 .onExitCommand {
                     withAnimation(.easeInOut(duration: 0.15)) {
                         isSearching = false

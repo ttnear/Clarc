@@ -257,3 +257,28 @@
 
 // MARK: - AskUserQuestionView
 "Question" = "问题";
+"Select response speed" = "选择响应速度";
+
+"Scroll to latest message" = "转到最新消息";
+
+"Image unavailable" = "无法加载图像";
+
+"Answer could not be sent. Try again." = "回答未能发送，请重试。";
+
+"Submit" = "提交";
+
+"Thinking details" = "思考过程";
+
+"Thinking…" = "思考中…";
+
+"Thought for %@" = "思考用时 %@";
+
+"Encrypted thought (redacted)" = "未公开的思考过程";
+
+"Worked for %@" = "已工作 %@";
+"Work details" = "工作详情";
+"File operations (%lld)" = "文件操作 %lld 次";
+"Commands (%lld)" = "命令 %lld 条";
+
+"Send now" = "立即发送";
+"Stop response and send now" = "停止回复并立即发送";

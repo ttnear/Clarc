@@ -1,4 +1,5 @@
 import SwiftUI
+import ClarcChatKit
 import ClarcCore
 
 struct CodexRequest: Identifiable {
@@ -46,36 +47,42 @@ struct CodexRequestView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Codex · " + URL(fileURLWithPath: request.cwd).lastPathComponent).font(.headline)
+            HStack(spacing: 8) {
+                ProviderMark(.openAI, size: 17)
+                Text("Codex · " + URL(fileURLWithPath: request.cwd).lastPathComponent).font(.headline)
+            }
             Text(request.cwd).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             ScrollView {
-                if isElicitation, let raw = request.params["url"] as? String, let url = URL(string: raw),
-                   ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
-                    Link(raw, destination: url)
-                }
-                if questions.isEmpty {
-                    Text(details).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                    if isForm { TextEditor(text: $content).frame(minHeight: 64) }
-                } else {
-                    ForEach(questions.indices, id: \.self) { index in
-                        let question = questions[index]
-                        let key = question["id"] as? String ?? ""
-                        Text(question["question"] as? String ?? "").frame(maxWidth: .infinity, alignment: .leading)
-                        ForEach(question["options"] as? [[String: String]] ?? [], id: \.self) { option in
-                            if let label = option["label"] {
-                                Button { answers[key] = label } label: {
-                                    if answers[key] == label { Label(label, systemImage: "checkmark") } else { Text(label) }
-                                }.help(option["description"] ?? "")
+                VStack(alignment: .leading, spacing: 10) {
+                    if isElicitation, let raw = request.params["url"] as? String, let url = URL(string: raw),
+                       ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+                        Link(raw, destination: url)
+                    }
+                    if questions.isEmpty {
+                        Text(details).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                        if isForm { TextEditor(text: $content).frame(minHeight: 64) }
+                    } else {
+                        ForEach(questions.indices, id: \.self) { index in
+                            let question = questions[index]
+                            let key = question["id"] as? String ?? ""
+                            MarkdownContentView(text: question["question"] as? String ?? "").frame(maxWidth: .infinity, alignment: .leading)
+                            ForEach(question["options"] as? [[String: String]] ?? [], id: \.self) { option in
+                                if let label = option["label"] {
+                                    Button { answers[key] = label } label: {
+                                        if answers[key] == label { Label(label, systemImage: "checkmark") } else { Text(label) }
+                                    }.help(option["description"] ?? "")
+                                }
                             }
-                        }
-                        let answer = Binding(get: { answers[key] ?? "" }, set: { answers[key] = $0 })
-                        if question["isSecret"] as? Bool == true {
-                            SecureField("Answer", text: answer)
-                        } else if question["isOther"] as? Bool == true || (question["options"] as? [[String: Any]] ?? []).isEmpty {
-                            TextField("Answer", text: answer)
+                            let answer = Binding(get: { answers[key] ?? "" }, set: { answers[key] = $0 })
+                            if question["isSecret"] as? Bool == true {
+                                SecureField("Answer", text: answer)
+                            } else if question["isOther"] as? Bool == true || (question["options"] as? [[String: Any]] ?? []).isEmpty {
+                                TextField("Answer", text: answer)
+                            }
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack {
                 Button("Decline") { respond(false) }

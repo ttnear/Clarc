@@ -8,6 +8,7 @@ struct MessageListView: View {
     @Environment(WindowState.self) private var windowState
     @State private var scrollPosition = ScrollPosition()
     @State private var settledItems: [ChatMessage] = []
+    @State private var settledRows: [ResponseRow] = []
     @State private var scrollTask: Task<Void, Never>?
     @State private var isNearBottom = true
     @State private var isOlderCollapsed = true
@@ -17,14 +18,14 @@ struct MessageListView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: 22) {
                 // Fold older messages when count exceeds threshold
-                if settledItems.count > foldThreshold {
-                    let hiddenCount = settledItems.count - foldThreshold
+                if settledRows.count > foldThreshold {
+                    let hiddenCount = settledRows.count - foldThreshold
 
                     // Expanded state: show older messages
                     if !isOlderCollapsed {
-                        messageRows(settledItems.prefix(hiddenCount))
+                        messageRows(settledRows.prefix(hiddenCount))
                     }
 
                     // Fold toggle button
@@ -55,24 +56,27 @@ struct MessageListView: View {
                     }
                     .buttonStyle(.plain)
 
-                    messageRows(settledItems.suffix(foldThreshold))
+                    messageRows(settledRows.suffix(foldThreshold))
                 } else {
-                    messageRows(settledItems[...])
+                    messageRows(settledRows[...])
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, ClaudeTheme.conversationInset)
+            .frame(maxWidth: ClaudeTheme.conversationWidth)
+            .frame(maxWidth: .infinity)
             .padding(.top, 16)
 
             // Streaming view is outside VStack — text deltas don't affect settled layout
-            VStack(spacing: 16) {
-                if !windowState.focusMode {
-                    StreamingMessageView {
-                        rebuildSettledItems()
-                        if isNearBottom { scrollToBottomDebounced() }
+            VStack(spacing: 22) {
+                if windowState.focusMode {
+                    ForEach(chatBridge.pendingQuestions) { tool in
+                        AskUserQuestionView(toolCall: tool)
                     }
+                } else {
+                    StreamingMessageView()
                 }
 
-                if chatBridge.isStreaming {
+                if chatBridge.isStreaming && chatBridge.pendingQuestions.isEmpty {
                     HStack(alignment: .top, spacing: 0) {
                         StreamingIndicatorView(
                             isThinking: chatBridge.isThinking,
@@ -87,7 +91,9 @@ struct MessageListView: View {
                         .id("web-preview")
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, ClaudeTheme.conversationInset)
+            .frame(maxWidth: ClaudeTheme.conversationWidth)
+            .frame(maxWidth: .infinity)
             // Suppress layout animations when switching sessions so the pulse indicator
             // doesn't visually jump as StreamingMessageView changes height.
             .animation(.none, value: windowState.currentSessionId)
@@ -98,6 +104,7 @@ struct MessageListView: View {
         .opacity(isSessionReady && chatBridge.sessionKey == (windowState.currentSessionId ?? windowState.newSessionKey) ? 1 : 0)
         .scrollPosition($scrollPosition)
         .defaultScrollAnchor(.bottom)
+        .defaultScrollAnchor(.top, for: .alignment)
         .onScrollGeometryChange(for: Bool.self) { geo in
             let distanceFromBottom = geo.contentSize.height - geo.visibleRect.maxY
             return distanceFromBottom < 120
@@ -116,11 +123,13 @@ struct MessageListView: View {
                 return
             }
             try? await Task.sleep(for: .milliseconds(16))  // 1 frame: scroll after VStack layout is committed
+            guard !Task.isCancelled else { return }
             scrollPosition.scrollTo(edge: .bottom)
             // Pre-set isNearBottom so streaming messages that arrive before onScrollGeometryChange
             // fires still trigger scrollToBottomDebounced(), keeping the pulse pinned to the bottom.
             isNearBottom = true
             try? await Task.sleep(for: .milliseconds(32))  // 2 frames: fade-in after scroll settles
+            guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.15)) { isSessionReady = true }
         }
         // The bridge is updated by a deferred observation loop, so at the moment the session id
@@ -132,15 +141,34 @@ struct MessageListView: View {
             scrollToBottomDebounced()
         }
         .onChange(of: chatBridge.messages.count) {
-            guard !chatBridge.isStreaming else { return }
             rebuildSettledItems()
             if isNearBottom { scrollToBottomDebounced() }
         }
-        .onChange(of: chatBridge.isStreaming) { old, new in
-            // Only update when streaming ends — settled list doesn't change at start, so skip
-            if old && !new {
-                rebuildSettledItems()
+        .onChange(of: windowState.focusMode) {
+            rebuildSettledItems()
+            if isNearBottom { scrollToBottomDebounced() }
+        }
+        .onChange(of: chatBridge.isStreaming) {
+            // Starting a resend or completing a response can change rows at the same count.
+            rebuildSettledItems()
+            if isNearBottom {
                 scrollToBottomDebounced()
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if !isNearBottom && isSessionReady && !settledItems.isEmpty {
+                Button {
+                    scrollPosition.scrollTo(edge: .bottom)
+                } label: {
+                    Image(systemName: "arrow.down")
+                        .frame(width: 30, height: 30)
+                        .background(ClaudeTheme.inputBackground, in: Circle())
+                        .overlay(Circle().strokeBorder(ClaudeTheme.inputBorder))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Scroll to latest message", bundle: .module))
+                .help(Text("Scroll to latest message", bundle: .module))
+                .padding(.bottom, 6)
             }
         }
         .overlay {
@@ -154,45 +182,31 @@ struct MessageListView: View {
     // MARK: - Helpers
 
     @ViewBuilder
-    private func messageRows(_ messages: some RandomAccessCollection<ChatMessage>) -> some View {
-        let groups = groupMessages(Array(messages))
-        ForEach(groups) { group in
-            if group.isTransientGroup {
-                TransientGroupSummaryView(messages: group.messages)
-                    .id(group.id)
-            } else if let message = group.messages.first {
-                MessageBubble(message: message)
-                    .id(message.id)
+    private func messageRows(_ rows: some RandomAccessCollection<ResponseRow>) -> some View {
+        ForEach(Array(rows)) { row in
+            if row.work.isEmpty {
+                MessageBubble(message: row.message)
+            } else {
+                CompletedResponseView(row: row)
             }
         }
     }
 
-    // MARK: - Message Grouping
-
-    // MARK: - Settled Items
-
     private func rebuildSettledItems() {
-        let messages = settledOnlyMessages(from: chatBridge.messages)
-        var t = Transaction()
-        t.animation = nil
-        withTransaction(t) { settledItems = messages }
-    }
-
-    /// If streaming, returns only completed messages excluding the last consecutive (non-error) assistant sequence.
-    /// If not streaming, returns all messages without the streaming flag.
-    /// In focus mode, further filters to only user messages and completed assistant responses.
-    private func settledOnlyMessages(from messages: [ChatMessage]) -> [ChatMessage] {
-        var settled: [ChatMessage]
-        if messages.last?.isStreaming == true {
-            let boundary = streamingBoundaryIndex(in: messages)
-            settled = Array(messages[..<boundary]).filter { !$0.isStreaming }
-        } else {
-            settled = messages.filter { !$0.isStreaming }
+        let messages = chatBridge.messages
+        let end = messages.last?.isStreaming == true ? streamingBoundaryIndex(in: messages) : messages.endIndex
+        let settled = messages[..<end].filter { !$0.isStreaming }
+        let rows = responseRows(groupingThoughtsByTurn(settled))
+        var transaction = Transaction()
+        transaction.animation = nil
+        withTransaction(transaction) {
+            settledItems = settled
+            settledRows = windowState.focusMode ? rows.filter {
+                let m = $0.message
+                return m.role == .user || m.isResponseComplete || m.isError || m.isCompactBoundary
+                    || m.blocks.contains { $0.toolCall?.isError == true }
+            } : rows
         }
-        if windowState.focusMode {
-            settled = settled.filter { $0.role == .user || $0.isResponseComplete || $0.isCompactBoundary }
-        }
-        return settled
     }
 
     private func scrollToBottomDebounced() {
@@ -206,6 +220,71 @@ struct MessageListView: View {
 }
 
 // MARK: - Message Grouping Helpers
+
+/// Combine reasoning only in the display copy. Original message and tool IDs remain
+/// available to persistence, copy, fork and resend operations.
+func groupingThoughtsByTurn(_ messages: [ChatMessage]) -> [ChatMessage] {
+    var rows: [ChatMessage] = []
+    var anchor: (row: Int, block: Int)?
+    var excerpts: [String] = []
+    var duration: TimeInterval = 0
+    var durationsKnown = true
+    var hasReadableText = false
+
+    func finishTurn() {
+        if let anchor {
+            var block = rows[anchor.row].blocks[anchor.block]
+            block.thinking = hasReadableText ? excerpts.joined(separator: "\n\n") : nil
+            block.isThinkingRedacted = !hasReadableText
+            block.thinkingDuration = durationsKnown ? duration : nil
+            rows[anchor.row].blocks[anchor.block] = block
+        }
+        anchor = nil
+        excerpts.removeAll(keepingCapacity: true)
+        duration = 0
+        durationsKnown = true
+        hasReadableText = false
+    }
+
+    for var message in messages {
+        guard message.role == .assistant, !message.isCompactBoundary, !message.isError else {
+            finishTurn()
+            rows.append(message)
+            continue
+        }
+        guard message.blocks.contains(where: \.isThinking) else {
+            rows.append(message)
+            continue
+        }
+
+        var visible: [MessageBlock] = []
+        for block in message.blocks {
+            guard block.isThinking else {
+                visible.append(block)
+                continue
+            }
+            if block.isThinkingRedacted {
+                excerpts.append(String(localized: "Encrypted thought (redacted)", bundle: .module))
+            } else if let text = block.thinking?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                excerpts.append(text)
+                hasReadableText = true
+            } else {
+                continue
+            }
+            if let seconds = block.thinkingDuration { duration += seconds } else { durationsKnown = false }
+            if anchor == nil {
+                anchor = (rows.count, visible.count)
+                visible.append(block)
+            }
+        }
+        message.blocks = visible
+        if !visible.isEmpty || !message.attachmentPaths.isEmpty || message.duration != nil {
+            rows.append(message)
+        }
+    }
+    finishTurn()
+    return rows
+}
 
 /// Single-pass partition of messages into (settled, streaming) without scanning the array twice.
 fileprivate func partitionByStreaming(_ messages: [ChatMessage]) -> (settled: [ChatMessage], streaming: [ChatMessage]) {
@@ -230,10 +309,10 @@ fileprivate func isPureTransientMessage(_ message: ChatMessage) -> Bool {
         guard let text = $0.text else { return false }
         return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    if hasVisibleText { return false }
+    if hasVisibleText || message.blocks.contains(where: \.isThinking) || !message.attachmentPaths.isEmpty { return false }
     let toolCalls = message.blocks.compactMap(\.toolCall)
     guard !toolCalls.isEmpty else { return false }
-    let hasNonTransient = toolCalls.contains { !ToolCategory(toolName: $0.name).isTransient }
+    let hasNonTransient = toolCalls.contains { $0.isError || !ToolCategory(toolName: $0.name).isTransient }
     if hasNonTransient { return false }
     return true
 }
@@ -243,7 +322,7 @@ fileprivate func isPureTransientMessage(_ message: ChatMessage) -> Bool {
 /// These messages are invisible in the UI and should not break transient-tool grouping.
 fileprivate func isInvisibleMessage(_ message: ChatMessage) -> Bool {
     guard message.role == .assistant, !message.isError, !message.isCompactBoundary, !message.isStreaming else { return false }
-    return message.blocks.isEmpty
+    return message.attachmentPaths.isEmpty && message.blocks.allSatisfy { $0.text?.allSatisfy(\.isWhitespace) == true }
 }
 
 /// Groups consecutive pure-transient assistant messages into combined groups.
@@ -299,12 +378,10 @@ private func streamingBoundaryIndex(in messages: [ChatMessage]) -> Int {
 
 struct StreamingMessageView: View {
     @Environment(ChatBridge.self) private var chatBridge
-    @Environment(WindowState.self) private var windowState
-    var onStructureChanged: () -> Void
 
     var body: some View {
         let messages = chatBridge.messages
-        let activeMessages = activeResponseMessages(from: messages)
+        let activeMessages = groupingThoughtsByTurn(activeResponseMessages(from: messages))
         let (settledActive, streamingActive) = partitionByStreaming(activeMessages)
         Group {
             if !activeMessages.isEmpty {
@@ -335,9 +412,6 @@ struct StreamingMessageView: View {
                         .id(message.id)
                 }
             }
-        }
-        .onChange(of: messages.count) { _, _ in
-            onStructureChanged()
         }
     }
 
@@ -400,11 +474,13 @@ struct EmptySessionView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "bubble.left.and.text.bubble.right")
-                .font(.system(size: ClaudeTheme.size(36)))
-                .foregroundStyle(ClaudeTheme.textTertiary)
+                .font(.system(size: ClaudeTheme.size(24), weight: .regular))
+                .foregroundStyle(ClaudeTheme.textPrimary)
+                .frame(width: 52, height: 52)
+                .background(ClaudeTheme.surfacePrimary, in: RoundedRectangle(cornerRadius: 16))
 
             Text("How can I help you?", bundle: .module)
-                .font(.system(size: ClaudeTheme.size(18), weight: .medium))
+                .font(.system(size: ClaudeTheme.size(23), weight: .semibold))
                 .foregroundStyle(ClaudeTheme.textPrimary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -448,12 +524,13 @@ struct StreamingIndicatorView: View {
 // MARK: - Elapsed Time
 
 struct ElapsedTimeView: View {
+    @Environment(\.locale) private var locale
     let startDate: Date
     @State private var elapsed: TimeInterval = 0
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        Text(elapsed.formattedDuration)
+        Text(elapsed.formattedDuration(locale: locale))
             .font(.system(size: ClaudeTheme.size(12), design: .monospaced))
             .foregroundStyle(ClaudeTheme.textTertiary)
             .onAppear {

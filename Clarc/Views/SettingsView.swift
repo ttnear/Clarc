@@ -36,14 +36,9 @@ struct SettingsView: View {
                 }
                 .tag(3)
         }
+        .background(ClaudeTheme.background)
         .frame(width: 680, height: 620)
         .focusable(false)
-        .onAppear { selectedTab = 0 }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
-            guard let window = notification.object as? NSWindow,
-                  window.title == "Settings" else { return }
-            selectedTab = 0
-        }
         .sheet(isPresented: $showUserManual) {
             UserManualView()
         }
@@ -163,9 +158,9 @@ struct GeneralSettingsTab: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .frame(width: 26, height: 26)
-                .background(Color(NSColor.controlBackgroundColor))
+                .background(ClaudeTheme.surfacePrimary)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(NSColor.separatorColor), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -240,11 +235,11 @@ struct GeneralSettingsTab: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(NSColor.controlBackgroundColor))
+                .background(ClaudeTheme.surfacePrimary)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(Color(NSColor.separatorColor), lineWidth: 1)
+                        .strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
             }
@@ -291,11 +286,11 @@ struct GeneralSettingsTab: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Color(NSColor.controlBackgroundColor))
+            .background(ClaudeTheme.surfacePrimary)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(Color(NSColor.separatorColor), lineWidth: 1)
+                    .strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -321,11 +316,11 @@ struct GeneralSettingsTab: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Color(NSColor.controlBackgroundColor))
+            .background(ClaudeTheme.surfacePrimary)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(Color(NSColor.separatorColor), lineWidth: 1)
+                    .strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -342,12 +337,15 @@ struct ChatSettingsTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 modelSection(selectedModel: $appState.selectedModel)
-                if appState.claudeInstalled { cliMaintenance(for: .claude) }
-                if appState.codexInstalled { cliMaintenance(for: .openAI) }
+                ModelSpeedPicker(model: appState.selectedModel)
                 Divider()
-                permissionModeSection
-                Divider()
-                effortSection
+                let usesCodex = appState.selectedModel.hasPrefix(CodexService.prefix)
+                if appState.claudeInstalled || !usesCodex {
+                    providerDefaults(for: usesCodex ? "default" : appState.selectedModel)
+                }
+                if appState.codexInstalled || usesCodex {
+                    providerDefaults(for: usesCodex ? appState.selectedModel : CodexService.defaultModel)
+                }
                 Divider()
                 focusModeSection
                 Divider()
@@ -369,18 +367,50 @@ struct ChatSettingsTab: View {
                 .font(.system(size: ClaudeTheme.size(11)))
                 .foregroundStyle(.secondary)
 
-            Picker("", selection: selectedModel) {
+            Picker("Default Model", selection: selectedModel) {
+                if !appState.availableModels.contains(selectedModel.wrappedValue) {
+                    Label { Text(appState.modelDisplayName(selectedModel.wrappedValue)) } icon: { appState.provider(for: selectedModel.wrappedValue).image }
+                        .tag(selectedModel.wrappedValue)
+                }
                 ForEach(appState.availableModels, id: \.self) { model in
-                    Text(AppState.modelDisplayName(model)).tag(model)
+                    Label { Text(appState.modelDisplayName(model)) } icon: { appState.provider(for: model).image }
+                        .tag(model)
                 }
             }
             .labelsHidden()
             .pickerStyle(.menu)
             .fixedSize()
 
-            Text(AppState.modelDescription(selectedModel.wrappedValue))
+            Text(appState.modelDescription(selectedModel.wrappedValue))
                 .font(.system(size: ClaudeTheme.size(11)))
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private func providerDefaults(for model: String) -> some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 14) {
+                let provider = appState.provider(for: model)
+                let usesCodex = provider == .openAI
+                if usesCodex ? appState.codexInstalled : appState.claudeInstalled {
+                    cliMaintenance(for: provider)
+                    Divider()
+                }
+                permissionModeSection(for: model)
+                if !appState.efforts(for: model).isEmpty {
+                    Divider()
+                    effortSection(for: model)
+                }
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Label {
+                Text(model.hasPrefix(CodexService.prefix)
+                     ? LocalizedStringKey("Codex Defaults") : LocalizedStringKey("Claude Defaults"))
+            } icon: {
+                appState.provider(for: model).image
+            }
         }
     }
 
@@ -410,17 +440,13 @@ struct ChatSettingsTab: View {
 
     // MARK: - Permission Mode Section
 
-    private var permissionModeSection: some View {
+    private func permissionModeSection(for model: String) -> some View {
         @Bindable var appState = appState
         return VStack(alignment: .leading, spacing: 12) {
             Text("Default Permission Mode")
                 .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
 
-            Text("Used for new sessions. You can override the permission mode per session from the toolbar.")
-                .font(.system(size: ClaudeTheme.size(11)))
-                .foregroundStyle(.secondary)
-
-            Picker("", selection: appState.selectedModel.hasPrefix(CodexService.prefix) ? $appState.codexPermissionMode : $appState.permissionMode) {
+            Picker("Default Permission Mode", selection: model.hasPrefix(CodexService.prefix) ? $appState.codexPermissionMode : $appState.permissionMode) {
                 ForEach(PermissionMode.allCases, id: \.self) { mode in
                     Text(LocalizedStringKey(mode.displayName)).tag(mode)
                 }
@@ -429,7 +455,7 @@ struct ChatSettingsTab: View {
             .pickerStyle(.menu)
             .fixedSize()
 
-            if !appState.selectedModel.hasPrefix(CodexService.prefix) {
+            if !model.hasPrefix(CodexService.prefix) {
                 Text(AppState.permissionModeDescription(appState.permissionMode))
                     .font(.system(size: ClaudeTheme.size(11)))
                     .foregroundStyle(.secondary)
@@ -439,29 +465,37 @@ struct ChatSettingsTab: View {
 
     // MARK: - Effort Section
 
-    private var effortSection: some View {
-        @Bindable var appState = appState
+    private func effortSection(for model: String) -> some View {
+        let selection = Binding<String>(
+            get: { appState.defaultEffort(for: model) ?? "auto" },
+            set: { effort in
+                if model.hasPrefix(CodexService.prefix) {
+                    appState.codexEffort = effort
+                } else {
+                    appState.selectedEffort = effort
+                }
+            }
+        )
         return VStack(alignment: .leading, spacing: 12) {
             Text("Default Effort Level")
                 .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
 
-            Text("Used for new sessions. You can override the effort level per session from the toolbar.")
-                .font(.system(size: ClaudeTheme.size(11)))
-                .foregroundStyle(.secondary)
-
-            Picker("", selection: $appState.selectedEffort) {
+            Picker("Default Effort Level", selection: selection) {
                 Text("Auto").tag("auto")
-                ForEach(appState.efforts(for: appState.selectedModel).filter { $0 != "ultracode" }, id: \.self) { effort in
-                    Text(effortDisplayName(effort)).tag(effort)
+                ForEach(appState.efforts(for: model), id: \.self) { effort in
+                    Text(LocalizedStringKey(effortDisplayName(effort))).tag(effort)
                 }
             }
             .labelsHidden()
             .pickerStyle(.menu)
             .fixedSize()
 
-            Text(AppState.effortDescription(appState.selectedEffort))
+            let catalog = appState.codexModel(for: model)
+            let level = appState.defaultEffort(for: model) ?? catalog?.defaultEffort
+            Text(LocalizedStringKey(level.flatMap { catalog?.effortDescriptions[$0] } ?? AppState.effortDescription(selection.wrappedValue)))
                 .font(.system(size: ClaudeTheme.size(11)))
                 .foregroundStyle(.secondary)
+
         }
     }
 
@@ -507,16 +541,7 @@ struct ChatSettingsTab: View {
         }
     }
 
-    private func effortDisplayName(_ effort: String) -> String {
-        switch effort {
-        case "low":    return "Low"
-        case "medium": return "Medium"
-        case "high":   return "High"
-        case "xhigh":  return "Extra High"
-        case "max":    return "Max"
-        default:       return effort.capitalized
-        }
-    }
+
 }
 
 // MARK: - Theme Picker Row
@@ -547,7 +572,7 @@ private struct ThemePickerRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isHovering ? Color(NSColor.selectedContentBackgroundColor).opacity(0.5) : Color.clear)
+            .background(isHovering ? ClaudeTheme.sidebarItemHover : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
         }

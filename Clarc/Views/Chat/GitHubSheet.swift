@@ -44,6 +44,8 @@ struct GitHubSheet: View {
                         .foregroundStyle(ClaudeTheme.textTertiary)
                 }
                 .buttonStyle(.borderless)
+                .accessibilityLabel("Close")
+                .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)

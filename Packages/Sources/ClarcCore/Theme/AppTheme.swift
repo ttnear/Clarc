@@ -39,7 +39,7 @@ public struct ThemeColors: @unchecked Sendable {
         codeBackground: Color, codeHeaderBackground: Color,
         userBubble: Color, userBubbleText: Color, assistantBubble: Color,
         statusSuccess: Color, statusError: Color, statusWarning: Color,
-        inputBackground: Color, inputBorder: Color
+        inputBackground: Color, inputBorder: Color, textOnAccent: Color = .white
     ) {
         self.accent = accent
         self.accentSubtle = accentSubtle
@@ -66,12 +66,44 @@ public struct ThemeColors: @unchecked Sendable {
         self.statusWarning = statusWarning
         self.inputBackground = inputBackground
         self.inputBorder = inputBorder
+        self.textOnAccent = textOnAccent
     }
 
     // Computed shorthands
-    public var textOnAccent: Color { .white }
+    public let textOnAccent: Color
     public var inputPlaceholder: Color { textTertiary }
     public var statusRunning: Color { accent }
+}
+
+extension ThemeColors {
+    public static let monochrome = ThemeColors(
+        accent: Color(light: .hex(0x202124), dark: .hex(0xF2F2F2)),
+        accentSubtle: Color(light: .hex(0xF0F0F0), dark: .hex(0x343434)),
+        background: Color(light: .hex(0xFFFFFF), dark: .hex(0x202020)),
+        surfacePrimary: Color(light: .hex(0xF7F7F7), dark: .hex(0x282828)),
+        surfaceSecondary: Color(light: .hex(0xEFEFEF), dark: .hex(0x323232)),
+        surfaceTertiary: Color(light: .hex(0xE2E2E2), dark: .hex(0x414141)),
+        surfaceElevated: Color(light: .hex(0xFFFFFF), dark: .hex(0x292929)),
+        sidebarBackground: Color(light: .hex(0xF8F8F8), dark: .hex(0x191919)),
+        sidebarItemHover: Color(light: .hex(0xEFEFEF), dark: .hex(0x262626)),
+        sidebarItemSelected: Color(light: .hex(0xE6E6E6), dark: .hex(0x343434)),
+        textPrimary: Color(light: .hex(0x202124), dark: .hex(0xF2F2F2)),
+        textSecondary: Color(light: .hex(0x535457), dark: .hex(0xC4C4C4)),
+        textTertiary: Color(light: .hex(0x696A6C), dark: .hex(0xA6A6A6)),
+        border: Color(light: .hex(0xD6D6D6), dark: .hex(0x484848)),
+        borderSubtle: Color(light: .hex(0xEAEAEA), dark: .hex(0x323232)),
+        codeBackground: Color(light: .hex(0xF7F7F7), dark: .hex(0x181818)),
+        codeHeaderBackground: Color(light: .hex(0xEFEFEF), dark: .hex(0x292929)),
+        userBubble: Color(light: .hex(0xF1F1F1), dark: .hex(0x343434)),
+        userBubbleText: Color(light: .hex(0x202124), dark: .hex(0xF2F2F2)),
+        assistantBubble: Color(light: .hex(0xFFFFFF), dark: .hex(0x202020)),
+        statusSuccess: Color(light: .hex(0x267146), dark: .hex(0x84CBA2)),
+        statusError: Color(light: .hex(0xAB3938), dark: .hex(0xFF9691)),
+        statusWarning: Color(light: .hex(0x885D16), dark: .hex(0xE8BD79)),
+        inputBackground: Color(light: .hex(0xFFFFFF), dark: .hex(0x2B2B2B)),
+        inputBorder: Color(light: .hex(0xD1D1D1), dark: .hex(0x515151)),
+        textOnAccent: Color(light: .white, dark: .black)
+    )
 }
 
 // MARK: - Claude Theme (warm terracotta)
@@ -277,6 +309,7 @@ extension ThemeColors {
 // MARK: - App Theme Enum
 
 public enum AppTheme: String, CaseIterable, Identifiable {
+    case monochrome = "Monochrome"
     case claude   = "Terracotta"
     case ocean    = "Ocean"
     case forest   = "Forest"
@@ -288,7 +321,8 @@ public enum AppTheme: String, CaseIterable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .claude:   "Terracotta (Default)"
+        case .monochrome: "Monochrome (Default)"
+        case .claude:   "Terracotta"
         case .ocean:    "Ocean (Blue)"
         case .forest:   "Forest (Green)"
         case .lavender: "Lavender (Purple)"
@@ -299,6 +333,7 @@ public enum AppTheme: String, CaseIterable, Identifiable {
 
     public var colors: ThemeColors {
         switch self {
+        case .monochrome: .monochrome
         case .claude:   .claude
         case .ocean:    .ocean
         case .forest:   .forest
@@ -320,13 +355,13 @@ public final class ThemeStore {
     public static let shared = ThemeStore()
     private init() {}
 
-    public var current: AppTheme = .claude {
+    public var current: AppTheme = .monochrome {
         didSet {
             colors = current.colors
             NotificationCenter.default.post(name: .clarcThemeDidChange, object: nil)
         }
     }
-    public var colors: ThemeColors = .claude
+    public var colors: ThemeColors = .monochrome
 
     public static let minFontSizeAdjustment: Int = -5
     public static let maxFontSizeAdjustment: Int = 8

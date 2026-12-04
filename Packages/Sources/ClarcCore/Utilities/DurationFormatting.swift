@@ -1,6 +1,10 @@
 import Foundation
 
 public extension TimeInterval {
+    func formattedDuration(locale: Locale) -> String {
+        Duration.seconds(Int(self)).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated).locale(locale))
+    }
+
     /// Converts seconds to "Xm Ys" or "Ys" format
     var formattedDuration: String {
         let total = Int(self)

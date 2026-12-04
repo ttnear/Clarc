@@ -55,14 +55,14 @@ struct MarkdownPreviewView: NSViewRepresentable {
     private static let cssScaffold: String = """
     :root {
         --bg:#FFFFFF; --text:#1A1A1A; --text2:#666666;
-        --codeBg:#F5F2EF; --border:#E8E3DC; --link:#D97757;
-        --quoteBg:#FDF6F0; --evenRow:#FAFAF8;
+        --codeBg:#F5F5F5; --border:#E5E5E5; --link:#303030;
+        --quoteBg:#F6F6F6; --evenRow:#FAFAFA;
     }
     @media (prefers-color-scheme: dark) {
         :root {
-            --bg:#1E1E1E; --text:#E8E3DC; --text2:#A09880;
-            --codeBg:#2A2A2A; --border:#3A3A3A; --link:#D97757;
-            --quoteBg:#2A2520; --evenRow:#242424;
+            --bg:#1E1E1E; --text:#E5E5E5; --text2:#AEAEAE;
+            --codeBg:#2A2A2A; --border:#3A3A3A; --link:#E5E5E5;
+            --quoteBg:#282828; --evenRow:#242424;
         }
     }
     * { box-sizing:border-box; margin:0; padding:0; }
@@ -77,7 +77,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
     h2 { font-size:1.4em;  padding-bottom:.2em; border-bottom:1px solid var(--border); }
     h3 { font-size:1.15em; } h4 { font-size:1em; }
     p  { margin:.7em 0; }
-    a  { color:var(--link); text-decoration:none; }
+    a  { color:var(--link); text-decoration:underline; text-underline-offset:2px; }
     a:hover { text-decoration:underline; }
     strong { font-weight:600; } em { font-style:italic; }
     del { text-decoration:line-through; color:var(--text2); }

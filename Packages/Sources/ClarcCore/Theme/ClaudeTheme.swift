@@ -63,6 +63,8 @@ public enum ClaudeTheme {
     }
 
     // MARK: - Dimensions
+    public static let conversationWidth: CGFloat = 800
+    public static let conversationInset: CGFloat = 20
     public static let cornerRadiusSmall: CGFloat = 8
     public static let cornerRadiusMedium: CGFloat = 12
     public static let cornerRadiusLarge: CGFloat = 16
@@ -159,7 +161,7 @@ public struct ClaudeAccentButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.medium))
-            .foregroundStyle(.white)
+            .foregroundStyle(ClaudeTheme.textOnAccent)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .background(
@@ -213,7 +215,7 @@ public struct ClaudeSendButton: View {
         Button(action: action) {
             Image(systemName: systemImageName)
                 .font(.system(size: ClaudeTheme.size(14), weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(ClaudeTheme.textOnAccent)
                 .frame(width: 32, height: 32)
                 .background(isEnabled ? ClaudeTheme.accent : ClaudeTheme.textTertiary)
                 .clipShape(Circle())

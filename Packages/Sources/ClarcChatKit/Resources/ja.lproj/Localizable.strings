@@ -257,3 +257,28 @@
 
 // MARK: - AskUserQuestionView
 "Question" = "質問";
+"Select response speed" = "応答速度を選択";
+
+"Scroll to latest message" = "最新のメッセージへ移動";
+
+"Image unavailable" = "画像を読み込めません";
+
+"Answer could not be sent. Try again." = "回答を送信できませんでした。もう一度お試しください。";
+
+"Submit" = "送信";
+
+"Thinking details" = "思考過程";
+
+"Thinking…" = "思考中…";
+
+"Thought for %@" = "思考時間 %@";
+
+"Encrypted thought (redacted)" = "非公開の思考過程";
+
+"Worked for %@" = "%@ 作業しました";
+"Work details" = "作業内容";
+"File operations (%lld)" = "ファイル操作 %lld 回";
+"Commands (%lld)" = "コマンド %lld 件";
+
+"Send now" = "今すぐ送信";
+"Stop response and send now" = "応答を停止して今すぐ送信";

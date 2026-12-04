@@ -5,6 +5,7 @@ public struct InteractiveTerminalState: Identifiable, Sendable {
 
     public let id = UUID()
     public let title: String
+    public let provider: ChatProvider?
     public let executable: String
     public let arguments: [String]
     public var environment: [String]?
@@ -14,6 +15,7 @@ public struct InteractiveTerminalState: Identifiable, Sendable {
 
     public init(
         title: String,
+        provider: ChatProvider? = nil,
         executable: String,
         arguments: [String],
         environment: [String]? = nil,
@@ -22,6 +24,7 @@ public struct InteractiveTerminalState: Identifiable, Sendable {
         reportToChat: Bool = true
     ) {
         self.title = title
+        self.provider = provider
         self.executable = executable
         self.arguments = arguments
         self.environment = environment

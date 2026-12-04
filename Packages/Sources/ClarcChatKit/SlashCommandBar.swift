@@ -438,6 +438,7 @@ public enum SlashCommandRegistry {
                 .init(name: "codex", description: "Open the interactive Codex CLI"),
                 .init(name: "model", description: "Select a model"),
                 .init(name: "effort", description: "Select reasoning effort"),
+                .init(name: "fast", description: "Select response speed"),
                 .init(name: "new", description: "Start a new chat")
             ]
             let interactive = codexTerminalCommands.sorted().map { SlashCommand(name: $0, description: "Codex /" + $0, isInteractive: true) }
@@ -792,9 +793,12 @@ struct UsagePopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Session Usage", bundle: .module)
-                .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
-                .foregroundStyle(ClaudeTheme.textPrimary)
+            HStack(spacing: 6) {
+                ProviderMark(ChatProvider(usesCodex: chatBridge.usesCodex))
+                Text("Session Usage", bundle: .module)
+                    .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
+                    .foregroundStyle(ClaudeTheme.textPrimary)
+            }
 
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 if !chatBridge.usesCodex {

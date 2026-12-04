@@ -9,6 +9,9 @@ public enum SessionOrigin: String, Codable, Sendable {
     /// Codex owns the resumable thread. Clarc stores the rendered transcript locally.
     case codex
 
+    /// A Clarc-owned transcript shared across providers.
+    case mixed
+
     /// Backed by Claude Code CLI's `~/.claude/projects/{enc(cwd)}/{sid}.jsonl`.
     /// Source of truth is the CLI; Clarc keeps Clarc-only metadata in a sidecar.
     case cliBacked

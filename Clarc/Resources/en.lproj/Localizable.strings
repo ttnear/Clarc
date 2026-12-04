@@ -213,7 +213,7 @@
 "effort.desc.medium" = "Reduces token usage for cost-sensitive work that can trade off some intelligence.";
 "effort.desc.high" = "Balances token usage and intelligence. Default on most current models.";
 "effort.desc.xhigh" = "Deeper reasoning at higher token spend. Default on Opus 4.7.";
-"effort.desc.max" = "Deepest reasoning with no token constraint. Current session only. Best for demanding, complex tasks.";
+"effort.desc.max" = "Uses the highest reasoning effort for complex tasks.";
 
 // MARK: - AppState
 "Previous conversation has been compacted" = "Previous conversation has been compacted";
@@ -492,6 +492,28 @@
 "Bottom" = "Bottom";
 "Show memo and terminal together" = "Show memo and terminal together";
 "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left)." = "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left).";
+"Speed" = "Speed";
+"Default Speed" = "Default Speed";
+"Standard" = "Standard";
+"Extra High" = "Extra High";
+"No speed options available for this model." = "No speed options available for this model.";
+
+"Claude Defaults" = "Claude Defaults";
+
+"Codex Defaults" = "Codex Defaults";
+
+"Search history" = "Search history";
+"Clear search" = "Clear search";
+"No matching sessions" = "No matching sessions";
+"Copy Session ID" = "Copy Session ID";
+
+"Discard changes?" = "Discard changes?";
+
+"Discard" = "Discard";
+
+"Save" = "Save";
+
+"This conversation is in use. Try again when the other response has stopped." = "This conversation is in use. Try again when the other response has stopped.";
 "Update Codex CLI" = "Update Codex CLI";
 "Update check complete." = "Update check complete.";
 "Could not read the Codex CLI version." = "Could not read the Codex CLI version.";

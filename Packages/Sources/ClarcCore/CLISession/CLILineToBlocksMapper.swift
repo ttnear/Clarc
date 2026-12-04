@@ -36,7 +36,7 @@ public enum CLILineToBlocksMapper {
             messages[i].finalizeToolCalls()
         }
 
-        return messages
+        return messages.filter { !$0.blocks.isEmpty }
     }
 
     // MARK: - Stable identity
@@ -134,9 +134,8 @@ public enum CLILineToBlocksMapper {
         for (i, part) in content.enumerated() {
             switch part {
             case .text(let t):
-                guard !t.isEmpty else { continue }
                 let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
-                if CLIMetaEnvelope.isNoResponseRequested(trimmed) { continue }
+                if trimmed.isEmpty || CLIMetaEnvelope.isNoResponseRequested(trimmed) { continue }
                 blocks.append(.text(t, id: "\(id.uuidString)#\(i)"))
             case .toolUse(let id, let name, let input):
                 blocks.append(.toolCall(ToolCall(id: id, name: name, input: input)))

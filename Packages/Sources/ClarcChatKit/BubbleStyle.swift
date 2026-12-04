@@ -5,7 +5,6 @@ import ClarcCore
 
 enum BubbleVariant {
     case user
-    case assistant
     case error
     case tool
     case toolError
@@ -18,7 +17,9 @@ struct BubbleStyle: ViewModifier {
 
     // MARK: - Shared Constants
 
+    static let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
     static let contentPadding = EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
+    static let userShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
     static let toolPadding = EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
     static let borderWidth: CGFloat = 0.5
 
@@ -33,6 +34,8 @@ struct BubbleStyle: ViewModifier {
 
     private var padding: EdgeInsets {
         switch variant {
+        case .user:
+            return EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
         case .tool, .toolError:
             return Self.toolPadding
         default:
@@ -43,7 +46,6 @@ struct BubbleStyle: ViewModifier {
     private var background: some ShapeStyle {
         switch variant {
         case .user:       AnyShapeStyle(ClaudeTheme.userBubble)
-        case .assistant:  AnyShapeStyle(ClaudeTheme.assistantBubble)
         case .error:      AnyShapeStyle(ClaudeTheme.statusError.opacity(0.08))
         case .tool:       AnyShapeStyle(ClaudeTheme.surfacePrimary)
         case .toolError:  AnyShapeStyle(ClaudeTheme.statusError.opacity(0.06))
@@ -64,32 +66,8 @@ struct BubbleStyle: ViewModifier {
         }
     }
 
-    private var shape: some InsettableShape {
-        switch variant {
-        case .user:
-            AnyInsettableShape(UnevenRoundedRectangle(
-                topLeadingRadius: ClaudeTheme.cornerRadiusLarge,
-                bottomLeadingRadius: ClaudeTheme.cornerRadiusLarge,
-                bottomTrailingRadius: 4,
-                topTrailingRadius: ClaudeTheme.cornerRadiusLarge
-            ))
-        case .assistant:
-            AnyInsettableShape(UnevenRoundedRectangle(
-                topLeadingRadius: ClaudeTheme.cornerRadiusLarge,
-                bottomLeadingRadius: 4,
-                bottomTrailingRadius: ClaudeTheme.cornerRadiusLarge,
-                topTrailingRadius: ClaudeTheme.cornerRadiusLarge
-            ))
-        case .error:
-            AnyInsettableShape(UnevenRoundedRectangle(
-                topLeadingRadius: ClaudeTheme.cornerRadiusLarge,
-                bottomLeadingRadius: 4,
-                bottomTrailingRadius: ClaudeTheme.cornerRadiusLarge,
-                topTrailingRadius: ClaudeTheme.cornerRadiusLarge
-            ))
-        case .tool, .toolError:
-            AnyInsettableShape(RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall))
-        }
+    private var shape: RoundedRectangle {
+        variant == .user ? Self.userShape : Self.cardShape
     }
 }
 
@@ -99,19 +77,4 @@ extension View {
     func bubbleStyle(_ variant: BubbleVariant) -> some View {
         modifier(BubbleStyle(variant: variant))
     }
-}
-
-// MARK: - AnyInsettableShape
-
-private nonisolated struct AnyInsettableShape: InsettableShape, @unchecked Sendable {
-    private let _path: (CGRect) -> Path
-    private let _inset: (CGFloat) -> AnyInsettableShape
-
-    init<S: InsettableShape>(_ shape: S) {
-        _path = { shape.path(in: $0) }
-        _inset = { AnyInsettableShape(shape.inset(by: $0)) }
-    }
-
-    func path(in rect: CGRect) -> Path { _path(rect) }
-    func inset(by amount: CGFloat) -> AnyInsettableShape { _inset(amount) }
 }

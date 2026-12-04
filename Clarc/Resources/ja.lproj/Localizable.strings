@@ -213,7 +213,7 @@
 "effort.desc.medium" = "多少の精度を犠牲にしてでもトークンコストを抑えたい場合に適しています。";
 "effort.desc.high" = "トークン使用量と知能のバランスを保ちます。ほとんどの最新モデルのデフォルトです。";
 "effort.desc.xhigh" = "より多くのトークンを消費してより深い推論を行います。Opus 4.7 のデフォルトです。";
-"effort.desc.max" = "トークン制限なしで最も深い推論を提供します。現在のセッションにのみ適用されます。複雑で難易度の高いタスクに適しています。";
+"effort.desc.max" = "複雑なタスクに最も高い推論レベルを使用します。";
 
 // MARK: - AppState
 "Previous conversation has been compacted" = "前の会話が圧縮されました";
@@ -512,6 +512,28 @@
 "Bottom" = "下";
 "Show memo and terminal together" = "メモとターミナルを一緒に表示";
 "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left)." = "パネルを2つに分割します。右配置では上下（上がメモ）、下配置では左右（左がメモ）に分かれます。";
+"Speed" = "速度";
+"Default Speed" = "既定の速度";
+"Standard" = "標準";
+"Extra High" = "非常に高い";
+"No speed options available for this model." = "このモデルには選択できる速度がありません。";
+
+"Claude Defaults" = "Claude のデフォルト設定";
+
+"Codex Defaults" = "Codex のデフォルト設定";
+
+"Search history" = "履歴を検索";
+"Clear search" = "検索をクリア";
+"No matching sessions" = "一致するセッションがありません";
+"Copy Session ID" = "セッションIDをコピー";
+
+"Discard changes?" = "変更を破棄しますか？";
+
+"Discard" = "破棄";
+
+"Save" = "保存";
+
+"This conversation is in use. Try again when the other response has stopped." = "この会話では別の応答を生成中です。その応答が停止してから、もう一度送信してください。";
 "Update Codex CLI" = "Codex CLI を更新";
 "Update check complete." = "更新の確認が完了しました。";
 "Could not read the Codex CLI version." = "Codex CLI のバージョンを確認できませんでした。";

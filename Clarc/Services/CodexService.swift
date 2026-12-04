@@ -13,6 +13,7 @@ final class CodexConnection {
     var receive: ((String, Object, Any?) -> Void)?
     var disconnected: ((Error) -> Void)?
     private var closed = false
+    let termination: Task<Void, Never>
 
     init(path: String) throws {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
@@ -21,7 +22,10 @@ final class CodexConnection {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
+        let (exits, signal) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in signal.finish() }
         try process.run()
+        termination = Task { for await _ in exits {} }
         Task { [weak self, output] in
             do {
                 for try await line in output.fileHandleForReading.bytes.lines {
@@ -70,11 +74,20 @@ final class CodexConnection {
         try write(["method": "initialized"])
     }
 
-    func close(_ error: Error = CancellationError()) {
+    func close(_ error: Error = CancellationError(), afterCompletedTurn: Bool = false) {
         guard !closed else { return }
         closed = true
         try? input.fileHandleForWriting.close()
-        if process.isRunning { process.terminate() }
+        if process.isRunning {
+            Task { [process] in
+                // EOF after a terminal event lets the server flush and release its writer.
+                if afterCompletedTurn { try? await Task.sleep(for: .seconds(3)) }
+                guard process.isRunning else { return }
+                process.terminate()
+                try? await Task.sleep(for: .seconds(2))
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }
+        }
         for waiter in pending.values { waiter.resume(throwing: error) }
         pending.removeAll()
         disconnected?(error)
@@ -89,8 +102,32 @@ final class CodexService {
     static let prefix = "codex:"
     static let defaultModel = "codex:default"
     private var connections: [UUID: CodexConnection] = [:]
+    private var threadWriters: [String: CodexConnection] = [:]
     private var failures: [UUID: String] = [:]
     private var interrupts: [UUID: () -> Void] = [:]
+
+    private var activeTurns: [UUID: (thread: String, turn: String)] = [:]
+
+    private static func input(prompt: String, images: [String]) -> [Object] {
+        [["type": "text", "text": prompt, "text_elements": []]] +
+            images.map { ["type": "localImage", "path": $0] }
+    }
+
+    func steer(id: UUID, prompt: String, images: [String], temporaryFiles: [String]) async throws {
+        guard let target = activeTurns[id], let connection = connections[id] else {
+            throw CodexConnection.error(String(localized: "No active Codex turn."))
+        }
+        _ = try await connection.request("turn/steer", [
+            "threadId": target.thread, "expectedTurnId": target.turn,
+            "input": Self.input(prompt: prompt, images: images)
+        ])
+        if !temporaryFiles.isEmpty {
+            Task {
+                await connection.termination.value
+                for path in temporaryFiles { try? FileManager.default.removeItem(atPath: path) }
+            }
+        }
+    }
 
     func installedVersion(path: String) async throws -> String {
         let output = try await CLIMaintenance.run(["codex", "--version"], path: path,
@@ -107,11 +144,38 @@ final class CodexService {
                                                failure: String(localized: "Codex CLI command failed."))
     }
 
+    private func registerWriter(_ connection: CodexConnection, for thread: String) {
+        threadWriters[thread] = connection
+        Task {
+            await connection.termination.value
+            if threadWriters[thread] === connection { threadWriters[thread] = nil }
+        }
+    }
+
     func call(path: String, method: String, params: Object) async throws -> Object {
         let connection = try CodexConnection(path: path)
         defer { connection.close() }
         try await connection.initialize()
         return try await connection.request(method, params)
+    }
+
+    static func missingThread(_ message: String) -> Bool {
+        let detail = message.lowercased()
+        return detail.contains("thread not found") || detail.contains("no rollout found") || detail.contains("unknown thread")
+    }
+
+    func completedReply(sessionID: String, path: String, marker: String) async -> String? {
+        guard let response = try? await call(path: path, method: "thread/read",
+                                              params: ["threadId": sessionID, "includeTurns": true]),
+              let thread = response["thread"] as? Object, thread["id"] as? String == sessionID,
+              let turn = (thread["turns"] as? [Object])?.last, turn["status"] as? String == "completed",
+              let items = turn["items"] as? [Object],
+              let user = items.first(where: { $0["type"] as? String == "userMessage" }),
+              let content = user["content"] as? [Object],
+              (content.first?["text"] as? String)?.hasPrefix(marker) == true,
+              let final = items.last(where: { $0["type"] as? String == "agentMessage" }),
+              final["phase"] as? String != "commentary" else { return nil }
+        return final["text"] as? String
     }
 
     func rateLimits(path: String) async throws -> RateLimitUsage? {
@@ -126,10 +190,20 @@ final class CodexService {
                      sevenDayResetsAt: (long?["resetsAt"] as? Double).map(Date.init(timeIntervalSince1970:)))
     }
 
+    struct ServiceTier: Identifiable {
+        let id: String
+        let name: String
+        let description: String
+    }
+
     struct Model {
         let id: String
         let efforts: [String]
         let isDefault: Bool
+        var defaultEffort: String?
+        var effortDescriptions: [String: String] = [:]
+        var serviceTiers: [ServiceTier] = []
+        var defaultServiceTier: String?
     }
 
     func models(path: String) async throws -> [Model] {
@@ -142,8 +216,20 @@ final class CodexService {
             let result = try await connection.request("model/list", params)
             models += (result["data"] as? [Object] ?? []).compactMap { item in
                 guard let id = item["model"] as? String else { return nil }
-                let efforts = (item["supportedReasoningEfforts"] as? [Object] ?? []).compactMap { $0["reasoningEffort"] as? String }
-                return Model(id: id, efforts: efforts, isDefault: item["isDefault"] as? Bool == true)
+                let options = item["supportedReasoningEfforts"] as? [Object] ?? []
+                var descriptions: [String: String] = [:]
+                let efforts = options.compactMap { option -> String? in
+                    guard let effort = option["reasoningEffort"] as? String else { return nil }
+                    descriptions[effort] = option["description"] as? String
+                    return effort
+                }
+                let tiers = (item["serviceTiers"] as? [Object] ?? []).compactMap { tier -> ServiceTier? in
+                    guard let id = tier["id"] as? String, let name = tier["name"] as? String else { return nil }
+                    return ServiceTier(id: id, name: name, description: tier["description"] as? String ?? "")
+                }
+                return Model(id: id, efforts: efforts, isDefault: item["isDefault"] as? Bool == true,
+                             defaultEffort: item["defaultReasoningEffort"] as? String,
+                             effortDescriptions: descriptions, serviceTiers: tiers, defaultServiceTier: item["defaultServiceTier"] as? String)
             }
             guard let cursor = result["nextCursor"] as? String else { break }
             params["cursor"] = cursor
@@ -180,7 +266,8 @@ final class CodexService {
     func takeError(_ id: UUID) -> String? { failures.removeValue(forKey: id) }
 
     func send(id: UUID, path: String, cwd: String, session: String?, model: String,
-              effort: String?, mode: PermissionMode, prompt: String, images: [String],
+              effort: String?, serviceTier: String? = nil, mode: PermissionMode, prompt: String, images: [String], missingThreadPrompt: (() -> String)? = nil,
+              beforeTurn: ((String) async throws -> Void)? = nil,
               requestInput: @escaping (String, Object, @escaping (Object) -> Void) -> Void) -> AsyncStream<StreamEvent> {
         let (stream, events) = AsyncStream<StreamEvent>.makeStream()
         let connection: CodexConnection
@@ -198,7 +285,7 @@ final class CodexService {
         var streamed = Set<String>()
         var possibleDirectives: [String: String] = [:]
         var pendingChanges: [String: [Object]] = [:]
-        func finish(_ error: String?) {
+        func finish(_ error: String?, afterCompletedTurn: Bool = false) {
             guard !finished else { return }
             finished = true
             failures[id] = error
@@ -208,8 +295,9 @@ final class CodexService {
                     contextWindow: percent.map { .init(usedPercentage: $0, remainingPercentage: 100 - $0) })))
             }
             events.finish()
+            activeTurns[id] = nil
             interrupts[id] = nil
-            connections.removeValue(forKey: id)?.close()
+            connections.removeValue(forKey: id)?.close(afterCompletedTurn: afterCompletedTurn)
         }
         connection.disconnected = { error in finish(error.localizedDescription) }
         connection.receive = { method, params, requestID in
@@ -230,6 +318,7 @@ final class CodexService {
             switch method {
             case "turn/started":
                 if let threadID, let turn = params["turn"] as? Object, let turnID = turn["id"] as? String {
+                    self.activeTurns[id] = (threadID, turnID)
                     events.yield(.codexTurn(turnID))
                     self.interrupts[id] = {
                         try? connection.write(["id": -1, "method": "turn/interrupt", "params": ["threadId": threadID, "turnId": turnID]])
@@ -237,6 +326,7 @@ final class CodexService {
                 }
             case "item/agentMessage/delta", "item/plan/delta", "item/reasoning/summaryTextDelta":
                 if let delta = params["delta"] as? String, let item = params["itemId"] as? String {
+                    guard !delta.isEmpty else { return }
                     var text = delta
                     if method == "item/agentMessage/delta", !streamed.contains(item) {
                         text = (possibleDirectives.removeValue(forKey: item) ?? "") + delta
@@ -246,7 +336,7 @@ final class CodexService {
                         }
                     }
                     streamed.insert(item)
-                    events.yield(.codexText(text, reasoningID: method.contains("reasoning") ? item : nil))
+                    events.yield(.codexText(text, itemID: item, isReasoning: method.contains("reasoning")))
                 }
             case "item/started":
                 if let item = params["item"] as? Object, let id = item["id"] as? String,
@@ -261,7 +351,9 @@ final class CodexService {
                         let text = item["text"] as? String ?? possibleDirectives.removeValue(forKey: itemID) ?? (item["summary"] as? [String])?.joined(separator: "\n") ?? ""
                         possibleDirectives[itemID] = nil
                         if type == "agentMessage", CodexResponsePresentation.isBrowserCompletion(text) { return }
-                        events.yield(.codexText(text, reasoningID: type == "reasoning" ? itemID : nil))
+                        guard !text.isEmpty else { return }
+                        streamed.insert(itemID)
+                        events.yield(.codexText(text, itemID: itemID, isReasoning: type == "reasoning"))
                     }
                 case "fileChange":
                     for (index, change) in (item["changes"] as? [Object] ?? []).enumerated() {
@@ -292,7 +384,7 @@ final class CodexService {
                     let name = type == "commandExecution" ? "Bash" : item["tool"] as? String ?? type
                     let data = (try? JSONSerialization.data(withJSONObject: item)) ?? Data()
                     let input = (try? JSONDecoder().decode([String: JSONValue].self, from: data)) ?? [:]
-                    let result = item["aggregatedOutput"] as? String ?? String(decoding: data, as: UTF8.self)
+                    let result = item["aggregatedOutput"] as? String ?? (type == "commandExecution" ? "" : String(decoding: data, as: UTF8.self))
                     events.yield(.codexTool(.init(id: itemID, name: name, input: input, result: result, isError: item["status"] as? String == "failed")))
                 }
             case "thread/tokenUsage/updated":
@@ -307,7 +399,8 @@ final class CodexService {
             case "turn/completed":
                 let turn = params["turn"] as? Object
                 let error = turn?["error"] as? Object
-                finish(turn?["status"] as? String == "failed" ? error?["message"] as? String ?? "Codex turn failed" : nil)
+                let failure = turn?["status"] as? String == "completed" ? nil : error?["message"] as? String ?? "Codex turn did not complete"
+                finish(failure, afterCompletedTurn: true)
             default: break
             }
         }
@@ -321,15 +414,40 @@ final class CodexService {
                 params["sandbox"] = policy.sandbox
                 params["approvalPolicy"] = policy.approval
                 params["approvalsReviewer"] = policy.reviewer
-                let result = try await connection.request(session == nil ? "thread/start" : "thread/resume", params)
+                let result: Object
+                var turnPrompt = prompt
+                if let session {
+                    // The previous app-server can still own the writer after turn/completed.
+                    while let previous = threadWriters[session] {
+                        await previous.termination.value
+                        if threadWriters[session] === previous { threadWriters[session] = nil }
+                    }
+                    guard !finished else { return }
+                    registerWriter(connection, for: session)
+                    do {
+                        result = try await connection.request("thread/resume", params)
+                    } catch where missingThreadPrompt != nil && Self.missingThread(error.localizedDescription) {
+                        // No turn/start has been issued. Only this specific resume
+                        // rejection permits replaying context into a fresh thread.
+                        params.removeValue(forKey: "threadId")
+                        turnPrompt = missingThreadPrompt?() ?? prompt
+                        result = try await connection.request("thread/start", params)
+                    } catch where error.localizedDescription.contains("thread \(session) already has an active writer") {
+                        throw CodexConnection.error(String(localized: "This conversation is in use. Try again when the other response has stopped."))
+                    }
+                } else {
+                    result = try await connection.request("thread/start", params)
+                }
                 guard let thread = result["thread"] as? Object, let sid = thread["id"] as? String else {
                     throw CodexConnection.error("Codex returned no thread ID")
                 }
+                if session != sid { registerWriter(connection, for: sid) }
                 threadID = sid
+                try await beforeTurn?(sid)
+                guard !finished else { return }
                 events.yield(.system(.init(subtype: "init", sessionId: sid, tools: nil, model: result["model"] as? String, claudeCodeVersion: nil)))
-                var input: [Object] = [["type": "text", "text": prompt, "text_elements": []]]
-                input += images.map { ["type": "localImage", "path": $0] }
-                var turn: Object = ["threadId": sid, "input": input]
+                var turn: Object = ["threadId": sid, "input": Self.input(prompt: turnPrompt, images: images)]
+                if let serviceTier { turn["serviceTierForTurn"] = serviceTier }
                 if let effort, effort != "ultracode" { turn["effort"] = effort }
                 if mode == .plan, let active = result["model"] as? String {
                     turn["collaborationMode"] = ["mode": "plan", "settings": ["model": active, "reasoning_effort": effort as Any, "developer_instructions": NSNull()]]

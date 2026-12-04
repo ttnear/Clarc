@@ -11,6 +11,23 @@ import Foundation
 @Suite("CLILineToBlocksMapper deterministic identity")
 struct CLILineToBlocksMapperTests {
 
+    @Test func fullSessionReadsUnicodeAndTitleBeforePartialTrailingLine() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let id = UUID().uuidString
+        let transcript = [
+            #"{"type":"user","message":{"content":"안녕 🌤️"}}"#,
+            #"{"type":"ai-title","aiTitle":"기록"}"#,
+            #"{"type":"assistant""#
+        ].joined(separator: "\r\n")
+        try Data(transcript.utf8).write(to: directory.appendingPathComponent(id + ".jsonl"))
+        let store = CLISessionStore(metaStore: SessionMetaStore(), projectDirectory: directory)
+        let session = await store.loadFullSession(sid: id, cwd: directory.path, projectId: UUID())
+        #expect(session?.title == "기록")
+        #expect(session?.messages.map(\.content) == ["안녕 🌤️"])
+    }
+
     private func decodeLines(_ json: String) throws -> [CLISessionLine] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -54,4 +71,24 @@ struct CLILineToBlocksMapperTests {
         #expect(first == second)
         #expect(first.first?.blocks.contains(where: \.isThinking) == true)
     }
+}
+
+@Test func liveAndReloadedToolResultsKeepSeparateFailures() throws {
+    let event = #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"read","content":"ok"},{"type":"tool_result","tool_use_id":"bash","is_error":true,"content":[{"type":"text","text":"first"},{"type":"text","text":"second"}]}]}}"#
+    let decoder = JSONDecoder()
+    let data = Data(event.utf8)
+    guard case .user(let user) = try decoder.decode(StreamEvent.self, from: data) else {
+        Issue.record("Missing user event")
+        return
+    }
+    #expect(user.toolResults.map(\.toolUseId) == ["read", "bash"])
+    #expect(user.toolResults.map(\.content) == ["ok", "first\nsecond"])
+    #expect(user.toolResults.map(\.isError) == [false, true])
+    let assistant = #"{"type":"assistant","message":{"content":[{"type":"text","text":"  "},{"type":"tool_use","id":"read","name":"Read","input":{}},{"type":"tool_use","id":"bash","name":"Bash","input":{}}]}}"#
+    let messages = CLILineToBlocksMapper.map(lines: try [Data(assistant.utf8), data].map {
+        try decoder.decode(CLISessionLine.self, from: $0)
+    })
+    #expect(messages.count == 1)
+    #expect(messages.first?.blocks.count == 2)
+    #expect(messages.first?.blocks.last?.toolCall?.isError == true)
 }

@@ -213,7 +213,7 @@
 "effort.desc.medium" = "Reduce el uso de tokens en trabajos sensibles al costo que pueden sacrificar algo de inteligencia.";
 "effort.desc.high" = "Equilibra el uso de tokens y la inteligencia. Valor predeterminado en la mayoría de los modelos actuales.";
 "effort.desc.xhigh" = "Razonamiento más profundo con mayor consumo de tokens. Valor predeterminado en Opus 4.7.";
-"effort.desc.max" = "El razonamiento más profundo sin límite de tokens. Solo para la sesión actual. Ideal para tareas exigentes y complejas.";
+"effort.desc.max" = "Usa el nivel más alto de razonamiento para tareas complejas.";
 
 // MARK: - AppState
 "Previous conversation has been compacted" = "La conversación anterior se ha compactado";
@@ -512,6 +512,28 @@
 "Bottom" = "Abajo";
 "Show memo and terminal together" = "Mostrar nota y terminal juntos";
 "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left)." = "Divide el panel en dos. A la derecha se apilan (nota arriba); abajo se colocan lado a lado (nota a la izquierda).";
+"Speed" = "Velocidad";
+"Default Speed" = "Velocidad predeterminada";
+"Standard" = "Estándar";
+"Extra High" = "Muy alto";
+"No speed options available for this model." = "Este modelo no ofrece opciones de velocidad.";
+
+"Claude Defaults" = "Valores predeterminados de Claude";
+
+"Codex Defaults" = "Valores predeterminados de Codex";
+
+"Search history" = "Buscar en el historial";
+"Clear search" = "Borrar búsqueda";
+"No matching sessions" = "No hay sesiones coincidentes";
+"Copy Session ID" = "Copiar ID de sesión";
+
+"Discard changes?" = "¿Descartar los cambios?";
+
+"Discard" = "Descartar";
+
+"Save" = "Guardar";
+
+"This conversation is in use. Try again when the other response has stopped." = "Hay otra respuesta en curso en esta conversación. Vuelve a enviar el mensaje cuando se detenga.";
 "Update Codex CLI" = "Actualizar Codex CLI";
 "Update check complete." = "Comprobación de actualización completada.";
 "Could not read the Codex CLI version." = "No se pudo leer la versión de Codex CLI.";

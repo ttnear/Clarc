@@ -6,173 +6,103 @@ struct AskUserQuestionView: View {
     let toolCall: ToolCall
     @Environment(WindowState.self) private var windowState
 
-    /// Selected option labels for a multi-select question, awaiting submission.
-    @State private var selected: Set<String> = []
-
-    private var parsed: AskUserQuestion? {
-        AskUserQuestion(input: toolCall.input)
-    }
-
-    private var hasAnswer: Bool {
-        toolCall.result != nil
-    }
+    @Environment(ChatBridge.self) private var bridge
+    @State private var selections: [String: Set<String>] = [:]
+    @State private var submitting = false
+    @State private var submissionFailed = false
 
     var body: some View {
-        if let question = parsed?.questions.first {
+        if let form = AskUserQuestion(input: toolCall.input), !toolCall.isError {
+            let pending = bridge.pendingQuestions.contains { $0.id == toolCall.id }
+            let immediate = form.questions.count == 1 && !form.questions[0].multiSelect
             VStack(alignment: .leading, spacing: 12) {
-                header(question)
-                questionText(question)
-
-                if hasAnswer {
-                    answerBadge
-                } else {
-                    optionsList(question)
+                ForEach(form.questions) { question in
+                    Label {
+                        if let header = question.header { Text(verbatim: header) }
+                        else { Text("Question", bundle: .module) }
+                    } icon: { Image(systemName: "questionmark.circle") }
+                    .font(.system(size: ClaudeTheme.messageSize(13), weight: .semibold))
+                    MarkdownContentView(text: question.question)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if pending && toolCall.result == nil {
+                        ForEach(question.options) { option in
+                            let selected = selections[question.id, default: []].contains(option.label)
+                            Button {
+                                submissionFailed = false
+                                if immediate {
+                                    submit([question.question: option.label])
+                                } else if question.multiSelect && selected {
+                                    selections[question.id]?.remove(option.label)
+                                } else if question.multiSelect {
+                                    selections[question.id, default: []].insert(option.label)
+                                } else {
+                                    selections[question.id] = [option.label]
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    if !immediate {
+                                        Image(systemName: question.multiSelect
+                                            ? (selected ? "checkmark.square.fill" : "square")
+                                            : (selected ? "largecircle.fill.circle" : "circle"))
+                                            .padding(.leading, 10)
+                                    }
+                                    optionLabel(option)
+                                }
+                                .background(selected ? ClaudeTheme.accentSubtle : ClaudeTheme.surfaceSecondary,
+                                            in: RoundedRectangle(cornerRadius: 8))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                }
+                if let answer = toolCall.result {
+                    Label {
+                        Text(verbatim: answer)
+                            .textSelection(.enabled)
+                    } icon: { Image(systemName: "checkmark.circle.fill") }
+                } else if !pending {
+                    Text("Interrupted", bundle: .module)
+                        .foregroundStyle(ClaudeTheme.textSecondary)
+                } else if !immediate {
+                    let answers = form.questions.reduce(into: [String: String]()) { values, question in
+                        let labels = question.options.map(\.label).filter { selections[question.id]?.contains($0) == true }
+                        if !labels.isEmpty { values[question.question] = labels.joined(separator: ", ") }
+                    }
+                    Button { submit(answers) } label: { Text("Submit", bundle: .module) }
+                        .disabled(!form.questions.allSatisfy { answers[$0.question] != nil })
+                }
+                if submissionFailed && pending {
+                    Text("Answer could not be sent. Try again.", bundle: .module)
+                        .foregroundStyle(ClaudeTheme.statusError)
                 }
             }
+            .disabled(submitting)
             .bubbleStyle(.tool)
         } else {
-            // Fallback: malformed input — show raw debug card
             ToolResultView(toolCall: toolCall)
         }
     }
 
-    @ViewBuilder
-    private func header(_ question: AskUserQuestion.Question) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "questionmark.circle")
-                .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
-                .foregroundStyle(ClaudeTheme.accent)
-                .frame(width: 16, height: 16)
-
-            Text(question.header ?? String(localized: "Question", bundle: .module))
-                .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
-                .foregroundStyle(ClaudeTheme.textPrimary)
-
-            Spacer()
-
-            if hasAnswer {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(ClaudeTheme.statusSuccess)
-                    .font(.caption)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func questionText(_ question: AskUserQuestion.Question) -> some View {
-        Text(question.question)
-            .font(.system(size: ClaudeTheme.messageSize(13)))
-            .foregroundStyle(ClaudeTheme.textPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder
-    private var answerBadge: some View {
-        if let answer = toolCall.result, !answer.isEmpty {
-            Text(answer)
-                .font(.system(size: ClaudeTheme.messageSize(12), weight: .medium))
-                .foregroundStyle(ClaudeTheme.accent)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(ClaudeTheme.accentSubtle, in: RoundedRectangle(cornerRadius: 8))
-        }
-    }
-
-    @ViewBuilder
-    private func optionsList(_ question: AskUserQuestion.Question) -> some View {
-        if question.multiSelect {
-            multiSelectList(question)
-        } else {
-            singleSelectList(question)
-        }
-    }
-
-    /// Single-select: tapping an option immediately submits it as the answer.
-    @ViewBuilder
-    private func singleSelectList(_ question: AskUserQuestion.Question) -> some View {
-        VStack(spacing: 6) {
-            ForEach(question.options) { option in
-                Button {
-                    windowState.answerQuestionHandler?(toolCall.id, option.label)
-                } label: {
-                    optionLabel(option)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(ClaudeTheme.surfaceSecondary)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(ClaudeTheme.border, lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    /// Multi-select: each option toggles on/off; a Submit button sends all selections.
-    @ViewBuilder
-    private func multiSelectList(_ question: AskUserQuestion.Question) -> some View {
-        VStack(spacing: 6) {
-            ForEach(question.options) { option in
-                let isSelected = selected.contains(option.label)
-                Button {
-                    if isSelected {
-                        selected.remove(option.label)
-                    } else {
-                        selected.insert(option.label)
-                    }
-                } label: {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                            .font(.system(size: ClaudeTheme.messageSize(13)))
-                            .foregroundStyle(isSelected ? ClaudeTheme.accent : ClaudeTheme.textSecondary)
-                        optionLabel(option)
-                    }
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(isSelected ? ClaudeTheme.accentSubtle : ClaudeTheme.surfaceSecondary)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(isSelected ? ClaudeTheme.accent : ClaudeTheme.border, lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-
-            Button {
-                // Preserve the original option order; the Set is unordered.
-                let labels = question.options
-                    .map(\.label)
-                    .filter { selected.contains($0) }
-                windowState.answerQuestionHandler?(toolCall.id, labels.joined(separator: ", "))
-            } label: {
-                Text("Submit", bundle: .module)
-                    .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(selected.isEmpty ? ClaudeTheme.textSecondary.opacity(0.4) : ClaudeTheme.accent)
-                    )
-            }
-            .buttonStyle(.plain)
-            .disabled(selected.isEmpty)
-            .padding(.top, 2)
+    private func submit(_ answers: [String: String]) {
+        guard !submitting else { return }
+        submitting = true
+        Task {
+            submissionFailed = await windowState.answerQuestionHandler?(toolCall.id, answers) != true
+            submitting = false
         }
     }
 
     @ViewBuilder
     private func optionLabel(_ option: AskUserQuestion.Option) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(option.label)
+            InlineMarkdownText(parseInlineMarkdown(option.label, size: 13, weight: .medium))
                 .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
                 .foregroundStyle(ClaudeTheme.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let desc = option.description, !desc.isEmpty {
-                Text(desc)
+                InlineMarkdownText(parseInlineMarkdown(desc, size: 12))
                     .font(.system(size: ClaudeTheme.messageSize(11)))
                     .foregroundStyle(ClaudeTheme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

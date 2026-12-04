@@ -8,7 +8,7 @@ public enum StreamEvent: Sendable {
     case user(UserMessage)
     case result(ResultEvent)
     case rateLimitEvent(RateLimitInfo)
-    case codexText(String, reasoningID: String?)
+    case codexText(String, itemID: String, isReasoning: Bool)
     case codexTurn(String)
     case codexTool(ToolCall)
     case unknown(String)
@@ -55,14 +55,11 @@ public enum ContentBlock: Sendable {
 // MARK: - User Message (Tool Result)
 
 public struct UserMessage: Sendable {
-    public let toolUseId: String?
-    public let content: String
-    public let isError: Bool
+    public typealias ToolResult = (toolUseId: String, content: String, isError: Bool)
+    public let toolResults: [ToolResult]
 
     public init(toolUseId: String?, content: String, isError: Bool) {
-        self.toolUseId = toolUseId
-        self.content = content
-        self.isError = isError
+        toolResults = toolUseId.map { [($0, content, isError)] } ?? []
     }
 }
 
@@ -101,16 +98,18 @@ public struct ResultEvent: Sendable {
     public let totalCostUsd: Double?
     public let sessionId: String
     public let isError: Bool
+    public let errorMessage: String?
     public let totalTurns: Int?
     public let usage: UsageInfo?
     public let contextWindow: ContextWindowInfo?
 
     public init(durationMs: Double?, totalCostUsd: Double?, sessionId: String, isError: Bool,
-                totalTurns: Int?, usage: UsageInfo?, contextWindow: ContextWindowInfo?) {
+                totalTurns: Int?, usage: UsageInfo?, contextWindow: ContextWindowInfo?, errorMessage: String? = nil) {
         self.durationMs = durationMs
         self.totalCostUsd = totalCostUsd
         self.sessionId = sessionId
         self.isError = isError
+        self.errorMessage = errorMessage
         self.totalTurns = totalTurns
         self.usage = usage
         self.contextWindow = contextWindow

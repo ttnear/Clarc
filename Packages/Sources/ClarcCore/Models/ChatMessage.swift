@@ -77,6 +77,21 @@ public struct MessageBlock: Identifiable, Codable, Sendable, Equatable {
 
 // MARK: - Chat Message
 
+/// Stored on the user message before dispatch. A cursor is committed atomically
+/// with the answer, so an interrupted request never looks acknowledged.
+public struct ProviderTurn: Codable, Equatable, Sendable {
+    public let conversation: String
+    public let provider: ChatProvider
+    public var session: String?
+    public var through: UUID?
+    public init(conversation: String, provider: ChatProvider, session: String?, through: UUID? = nil) {
+        self.conversation = conversation
+        self.provider = provider
+        self.session = session
+        self.through = through
+    }
+}
+
 public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var id: UUID
     public let role: Role
@@ -84,6 +99,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var isStreaming: Bool
     public var isResponseComplete: Bool
     public let timestamp: Date
+    public var providerTurn: ProviderTurn?
+    public var responseProvider: ChatProvider?
     public var codexTurnID: String?
     public var attachmentPaths: [AttachmentInfo]
     public var duration: TimeInterval?
@@ -127,7 +144,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, blocks, isStreaming, isResponseComplete, timestamp, attachmentPaths, duration, isError, isCompactBoundary
-        case content, toolCalls, codexTurnID
+        case content, toolCalls, codexTurnID, responseProvider, providerTurn
     }
 
     public init(from decoder: Decoder) throws {
@@ -137,6 +154,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         isStreaming = try container.decodeIfPresent(Bool.self, forKey: .isStreaming) ?? false
         isResponseComplete = try container.decodeIfPresent(Bool.self, forKey: .isResponseComplete) ?? false
         timestamp = try container.decode(Date.self, forKey: .timestamp)
+        providerTurn = try container.decodeIfPresent(ProviderTurn.self, forKey: .providerTurn)
+        responseProvider = try container.decodeIfPresent(ChatProvider.self, forKey: .responseProvider)
         codexTurnID = try container.decodeIfPresent(String.self, forKey: .codexTurnID)
         attachmentPaths = try container.decodeIfPresent([AttachmentInfo].self, forKey: .attachmentPaths) ?? []
         duration = try container.decodeIfPresent(TimeInterval.self, forKey: .duration)
@@ -168,6 +187,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         try container.encode(isStreaming, forKey: .isStreaming)
         try container.encode(isResponseComplete, forKey: .isResponseComplete)
         try container.encode(timestamp, forKey: .timestamp)
+        try container.encodeIfPresent(providerTurn, forKey: .providerTurn)
+        try container.encodeIfPresent(responseProvider, forKey: .responseProvider)
         try container.encodeIfPresent(codexTurnID, forKey: .codexTurnID)
         try container.encode(attachmentPaths, forKey: .attachmentPaths)
         try container.encodeIfPresent(duration, forKey: .duration)
@@ -241,7 +262,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public mutating func finalizeToolCalls() {
         blocks.removeAll { block in
             guard let toolCall = block.toolCall else { return false }
-            if toolCall.isKeepAlways { return false }
+            if toolCall.isKeepAlways || toolCall.isError { return false }
             return toolCall.result == nil || (toolCall.result?.isEmpty == true && !toolCall.isError)
         }
     }

@@ -1,24 +1,10 @@
 import XCTest
+import ClarcChatKit
 import ClarcCore
 @testable import Clarc
 
 @MainActor
 final class AppStateProjectSwitchTests: XCTestCase {
-
-    private var appState: AppState!
-    private var window: WindowState!
-
-    override func setUp() async throws {
-        appState = AppState()
-        window = WindowState()
-    }
-
-    override func tearDown() async throws {
-        appState = nil
-        window = nil
-    }
-
-    // MARK: - selectProject: basic navigation
 
     func testClaudeMaintenanceReadsUpdatedVersionAndReportsFailures() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -48,6 +34,84 @@ final class AppStateProjectSwitchTests: XCTestCase {
         XCTAssertNil(state.cliMaintenanceMessages[.openAI])
         XCTAssertTrue(state.busyCLIProviders.isEmpty)
     }
+
+    func testCompactionStaysWithItsTurnAcrossRepeatedEventsAndReload() {
+        var state = SessionStreamState()
+        let question = ChatMessage(role: .user, content: "First")
+        state.committedMessages = [question]
+        state.recordCompaction()
+        state.recordCompaction()
+        XCTAssertEqual(state.allMessages.map(\.isCompactBoundary), [true, false])
+        state.committedMessages = state.allMessages
+        state.committedMessages.append(ChatMessage(role: .assistant, content: "Reply"))
+        state.committedMessages.append(ChatMessage(role: .user, content: "Next"))
+        state.recordCompaction()
+        XCTAssertEqual(state.allMessages.map(\.isCompactBoundary), [true, false, false, true, false])
+    }
+
+    func testReloadRemovesRepeatedSavedMarkerEvenAcrossMessages() {
+        let marker = ChatMessage(role: .assistant, content: "Compact", isCompactBoundary: true)
+        let reply = ChatMessage(role: .assistant, content: "Reply")
+        XCTAssertEqual(appState.cleanLoadedMessages([marker, reply, marker]).map(\.id), [marker.id, reply.id])
+    }
+
+    private var appState: AppState!
+    private var window: WindowState!
+
+    override func setUp() async throws {
+        appState = AppState()
+        window = WindowState()
+    }
+
+    override func tearDown() async throws {
+        appState = nil
+        window = nil
+    }
+
+    func testStopKeepsBufferedAnswerAndDraft() async {
+        let key = "session"
+        window.currentSessionId = key
+        window.inputText = "Follow-up draft"
+        let attachment = Attachment(type: .text, name: "draft.txt")
+        window.attachments = [attachment]
+        var state = SessionStreamState()
+        state.activeStreamId = UUID()
+        state.isStreaming = true
+        state.committedMessages = [ChatMessage(role: .user, content: "Question")]
+        state.streamingTail = StreamingTail()
+        state.streamingTail?.textDeltaBuffer = "Partial answer"
+        appState.sessionStates[key] = state
+
+        await appState.cancelStreaming(in: window)
+
+        let messages = appState.sessionStates[key]?.allMessages ?? []
+        XCTAssertEqual(messages.map(\.content), ["Question", "Partial answer"])
+        XCTAssertEqual(messages.last?.isResponseComplete, false)
+        XCTAssertEqual(messages.last?.isStreaming, false)
+        XCTAssertEqual(window.inputText, "Follow-up draft")
+        XCTAssertEqual(window.attachments.map(\.id), [attachment.id])
+        XCTAssertFalse(appState.isStreaming(in: window))
+    }
+
+    func testStopBeforeFirstReplyKeepsQuestionInPendingConversation() async {
+        let key = "pending-" + UUID().uuidString
+        window.currentSessionId = key
+        window.insertPendingPlaceholder(key)
+        var state = SessionStreamState()
+        state.activeStreamId = UUID()
+        state.isStreaming = true
+        state.committedMessages = [ChatMessage(role: .user, content: "Question")]
+        appState.sessionStates[key] = state
+
+        await appState.cancelStreaming(in: window)
+
+        XCTAssertEqual(window.currentSessionId, key)
+        XCTAssertTrue(window.pendingPlaceholderIds.contains(key))
+        XCTAssertEqual(appState.sessionStates[key]?.allMessages.map(\.content), ["Question"])
+        XCTAssertTrue(window.inputText.isEmpty)
+    }
+
+    // MARK: - selectProject: basic navigation
 
     func testSelectProject_updatesSelectedProject() {
         let projectA = makeProject("A")
@@ -100,6 +164,109 @@ final class AppStateProjectSwitchTests: XCTestCase {
 
         XCTAssertNil(appState.sessionStates["idle-key"],
                      "Non-streaming state should be evicted on project switch")
+    }
+
+    func testProjectSwitchPreservesChatDisplayedInAnotherWindow() {
+        let otherWindow = WindowState()
+        let project = makeProject("Shared")
+        appState.selectProject(project, in: otherWindow)
+        otherWindow.currentSessionId = "open-chat"
+        var chat = SessionStreamState()
+        chat.committedMessages = [ChatMessage(role: .user, content: "Still visible")]
+        appState.sessionStates["open-chat"] = chat
+
+        appState.selectProject(makeProject("Other"), in: window)
+
+        XCTAssertEqual(appState.messages(in: otherWindow).map(\.content), ["Still visible"])
+    }
+
+    func testOtherProjectHistorySelectsChatBeforeDiskLoad() {
+        let project = makeProject("History")
+        appState.projects = [project]
+        let session = ChatSession(id: "history-chat", projectId: project.id, title: "History", origin: .codex)
+        appState.allSessionSummaries = [session.summary]
+
+        appState.selectSession(id: session.id, in: window)
+
+        XCTAssertEqual(window.selectedProject?.id, project.id)
+        XCTAssertEqual(window.currentSessionId, session.id)
+        window.cancelSessionSwitchTask()
+    }
+
+    func testCrossProjectHistoryRestoresDraftQueueAndAttachmentsToTheirChat() {
+        let first = makeProject("First")
+        let second = makeProject("Second")
+        let a = ChatSession(id: "a", projectId: first.id, origin: .codex)
+        let b = ChatSession(id: "b", projectId: second.id, origin: .codex)
+        appState.projects = [first, second]
+        appState.allSessionSummaries = [a.summary, b.summary]
+        appState.selectSession(id: a.id, in: window)
+        window.inputText = "Follow up on A"
+        window.addAttachment(Attachment(type: .text, name: "A.txt"))
+        window.enqueueMessage(text: "Queued for A", attachments: [])
+
+        appState.selectSession(id: b.id, in: window)
+        XCTAssertTrue(window.inputText.isEmpty)
+        XCTAssertTrue(window.attachments.isEmpty)
+        XCTAssertTrue(window.messageQueue.isEmpty)
+
+        appState.selectSession(id: a.id, in: window)
+        XCTAssertEqual(window.inputText, "Follow up on A")
+        XCTAssertEqual(window.attachments.map(\.name), ["A.txt"])
+        XCTAssertEqual(window.messageQueue.map(\.text), ["Queued for A"])
+        window.cancelSessionSwitchTask()
+    }
+
+    func testChatObservationReleasesClosedWindow() {
+        weak var closedWindow: WindowState?
+        weak var closedBridge: ChatBridge?
+        do {
+            let temporaryWindow = WindowState()
+            let bridge = ChatBridge()
+            appState.setupChatBridge(bridge, for: temporaryWindow)
+            closedWindow = temporaryWindow
+            closedBridge = bridge
+        }
+        XCTAssertNil(closedWindow)
+        XCTAssertNil(closedBridge)
+    }
+
+    func testNewChatDraftRemainsWithItsProject() {
+        let first = makeProject("First")
+        appState.selectProject(first, in: window)
+        window.inputText = "First project draft"
+        appState.selectProject(makeProject("Second"), in: window)
+        XCTAssertTrue(window.inputText.isEmpty)
+        appState.selectProject(first, in: window)
+        XCTAssertEqual(window.inputText, "First project draft")
+    }
+
+    func testGlobalHistoryOnlyReadsRegisteredProjects() async throws {
+        let active = UUID()
+        let removed = UUID()
+        for project in [active, removed] {
+            let session = ChatSession(id: UUID().uuidString, projectId: project, origin: .codex)
+            try await appState.persistence.saveSession(session)
+        }
+        defer {
+            for project in [active, removed] {
+                let directory = appState.persistence.legacySessionURL(projectId: project, sessionId: "").deletingLastPathComponent()
+                try? FileManager.default.removeItem(at: directory)
+            }
+        }
+        let summaries = await appState.persistence.loadLegacySessions(for: [active])
+        XCTAssertEqual(summaries.map(\.projectId), [active])
+    }
+
+    func testNotificationRestoresSessionStateInCurrentProject() {
+        let project = makeProject("Current")
+        let chat = ChatSession(id: "notification-chat", projectId: project.id, origin: .codex)
+        appState.allSessionSummaries = [chat.summary]
+        appState.selectProject(project, in: window)
+        appState.handleNotificationTap(projectId: project.id, sessionId: chat.id, mainWindow: window)
+        XCTAssertEqual(window.currentSessionId, chat.id)
+        XCTAssertNotNil(appState.sessionStates[chat.id])
+        window.cancelSessionSwitchTask()
     }
 
     func testSelectProject_preservesStreamingSessionStates() {

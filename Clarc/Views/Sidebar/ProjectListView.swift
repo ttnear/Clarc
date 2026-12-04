@@ -35,6 +35,7 @@ struct ProjectListView: View {
                     }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
             .confirmationDialog(
                 "Delete \"\(projectToDelete?.name ?? "")\"?",
                 isPresented: Binding(
@@ -68,7 +69,8 @@ struct ProjectListView: View {
     private var headerRow: some View {
         HStack {
             Text("Projects")
-                .font(.headline)
+                .font(.system(size: ClaudeTheme.size(12), weight: .semibold))
+                .foregroundStyle(ClaudeTheme.textSecondary)
 
             Spacer()
 
@@ -93,7 +95,7 @@ struct ProjectListView: View {
 
     private func projectRow(_ project: Project) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "folder.fill")
+            Image(systemName: "folder")
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -109,7 +111,7 @@ struct ProjectListView: View {
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
     }
 
     // MARK: - Helpers
