@@ -644,5 +644,30 @@
         type="application/octet-stream"
         sparkle:edSignature="4D2X4dAGBMEFZViSb1u4/FDITDPZ7ErujL+t7LqfO+GbbrUSn9UhxuQ57Nw2X7Zy0+diO++T0gcjetmnMcbrAw==" />
     </item>
+    <item>
+      <title>Clarc v2.0.1</title>
+      <sparkle:version>42</sparkle:version>
+      <sparkle:shortVersionString>2.0.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <pubDate>Fri, 04 Dec 2026 07:03:09 +0000</pubDate>
+      <description><![CDATA[
+<h3>Slash commands</h3>
+<ul>
+  <li>Choose which commands appear for Claude and Codex in Settings. The command list updates when you switch models, even while the menu is open.</li>
+  <li>Add, edit, and import custom commands separately for each provider. Existing command preferences carry over.</li>
+</ul>
+<h3>Files and terminal</h3>
+<ul>
+  <li>Browse large folders on demand and search nested paths without blocking the file browser.</li>
+  <li>Keep unsaved edits when a file changes on disk, and retry folders that could not be opened.</li>
+  <li>Return to the same project shell after switching panels. Interactive CLI commands wait for a ready prompt, and terminal exit messages appear in the chat that opened them.</li>
+</ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/ttnear/Clarc/releases/download/v2.0.1/Clarc-2.0.1.zip"
+        length="7068336"
+        type="application/octet-stream"
+        sparkle:edSignature="uFKh5CfK2fzI4cxPAFka5BtboPsNOB0tgN3iWac84FdzaWwdkFku4fBBQlXnBQWm+nSP4F9vdYa9bC1sNKD7AA==" />
+    </item>
   </channel>
 </rss>
