@@ -512,3 +512,9 @@
 "Bottom" = "底部";
 "Show memo and terminal together" = "同时显示备忘和终端";
 "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left)." = "将面板一分为二。停靠右侧时上下排列（备忘在上）；停靠底部时左右排列（备忘在左）。";
+"Update Codex CLI" = "更新 Codex CLI";
+"Update check complete." = "更新检查已完成。";
+"Could not read the Codex CLI version." = "无法读取 Codex CLI 版本。";
+"Codex CLI command failed." = "Codex CLI 命令执行失败。";
+"Update Claude Code" = "更新 Claude Code";
+"Claude Code command failed." = "Claude Code 命令执行失败。";

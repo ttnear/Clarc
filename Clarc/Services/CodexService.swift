@@ -92,6 +92,21 @@ final class CodexService {
     private var failures: [UUID: String] = [:]
     private var interrupts: [UUID: () -> Void] = [:]
 
+    func installedVersion(path: String) async throws -> String {
+        let output = try await CLIMaintenance.run(["codex", "--version"], path: path,
+                                               failure: String(localized: "Codex CLI command failed."))
+        for line in output.split(whereSeparator: \.isNewline) {
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            if fields.count == 2, fields[0] == "codex-cli" { return String(fields[1]) }
+        }
+        throw CodexConnection.error(String(localized: "Could not read the Codex CLI version."))
+    }
+
+    func updateCLI(path: String) async throws {
+        _ = try await CLIMaintenance.run(["codex", "update"], path: path,
+                                               failure: String(localized: "Codex CLI command failed."))
+    }
+
     func call(path: String, method: String, params: Object) async throws -> Object {
         let connection = try CodexConnection(path: path)
         defer { connection.close() }

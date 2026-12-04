@@ -20,6 +20,35 @@ final class AppStateProjectSwitchTests: XCTestCase {
 
     // MARK: - selectProject: basic navigation
 
+    func testClaudeMaintenanceReadsUpdatedVersionAndReportsFailures() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let binary = directory.appendingPathComponent("claude")
+        let fixture = """
+        #!/bin/sh
+        case "$1" in
+          --version) echo "$(cat "$0.version") (Claude Code)" ;;
+          update) if [ -f "$0.fail" ]; then echo "update denied" >&2; exit 1; fi
+                  echo "2.0.0" > "$0.version" ;;
+          *) exit 2 ;;
+        esac
+        """
+        try fixture.write(to: binary, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        try "1.0.0".write(to: binary.appendingPathExtension("version"), atomically: true, encoding: .utf8)
+        let state = AppState(cliDirectory: directory)
+        await state.checkCLIVersion(for: .claude)
+        XCTAssertEqual(state.claudeVersion, "1.0.0")
+        await state.checkCLIVersion(for: .claude, update: true)
+        XCTAssertEqual(state.claudeVersion, "2.0.0")
+        try Data().write(to: binary.appendingPathExtension("fail"))
+        await state.checkCLIVersion(for: .claude, update: true)
+        XCTAssertEqual(state.cliMaintenanceMessages[.claude], "update denied")
+        XCTAssertNil(state.cliMaintenanceMessages[.openAI])
+        XCTAssertTrue(state.busyCLIProviders.isEmpty)
+    }
+
     func testSelectProject_updatesSelectedProject() {
         let projectA = makeProject("A")
         let projectB = makeProject("B")

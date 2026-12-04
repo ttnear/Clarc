@@ -342,6 +342,8 @@ struct ChatSettingsTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 modelSection(selectedModel: $appState.selectedModel)
+                if appState.claudeInstalled { cliMaintenance(for: .claude) }
+                if appState.codexInstalled { cliMaintenance(for: .openAI) }
                 Divider()
                 permissionModeSection
                 Divider()
@@ -380,6 +382,30 @@ struct ChatSettingsTab: View {
                 .font(.system(size: ClaudeTheme.size(11)))
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private func cliMaintenance(for provider: ChatProvider) -> some View {
+        let usesCodex = provider == .openAI
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(verbatim: usesCodex ? "Codex CLI" : "Claude Code")
+                if let version = usesCodex ? appState.codexVersion : appState.claudeVersion {
+                    Text(verbatim: version).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if appState.busyCLIProviders.contains(provider) {
+                    ProgressView().controlSize(.small)
+                }
+                Button(usesCodex ? LocalizedStringKey("Update Codex CLI") : LocalizedStringKey("Update Claude Code")) {
+                    Task { await appState.checkCLIVersion(for: provider, update: true) }
+                }
+                .disabled(appState.busyCLIProviders.contains(provider))
+            }
+            if let message = appState.cliMaintenanceMessages[provider] {
+                Text(verbatim: message).font(.caption).textSelection(.enabled)
+            }
+        }
+        .task(id: provider) { await appState.checkCLIVersion(for: provider) }
     }
 
     // MARK: - Permission Mode Section

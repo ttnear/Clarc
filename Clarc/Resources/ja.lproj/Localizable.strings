@@ -512,3 +512,9 @@
 "Bottom" = "下";
 "Show memo and terminal together" = "メモとターミナルを一緒に表示";
 "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left)." = "パネルを2つに分割します。右配置では上下（上がメモ）、下配置では左右（左がメモ）に分かれます。";
+"Update Codex CLI" = "Codex CLI を更新";
+"Update check complete." = "更新の確認が完了しました。";
+"Could not read the Codex CLI version." = "Codex CLI のバージョンを確認できませんでした。";
+"Codex CLI command failed." = "Codex CLI コマンドが失敗しました。";
+"Update Claude Code" = "Claude Code を更新";
+"Claude Code command failed." = "Claude Code コマンドが失敗しました。";

@@ -512,3 +512,9 @@
 "Bottom" = "하단";
 "Show memo and terminal together" = "메모와 터미널 함께 표시";
 "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left)." = "패널을 둘로 나눕니다. 오른쪽 배치는 위아래(위가 메모), 하단 배치는 좌우(왼쪽이 메모)로 나뉩니다.";
+"Update Codex CLI" = "Codex CLI 업데이트";
+"Update check complete." = "업데이트 확인을 마쳤습니다.";
+"Could not read the Codex CLI version." = "Codex CLI 버전을 확인할 수 없습니다.";
+"Codex CLI command failed." = "Codex CLI 명령을 실행하지 못했습니다.";
+"Update Claude Code" = "Claude Code 업데이트";
+"Claude Code command failed." = "Claude Code 명령을 실행하지 못했습니다.";

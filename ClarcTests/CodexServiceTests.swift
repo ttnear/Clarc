@@ -4,6 +4,39 @@ import ClarcCore
 
 @MainActor
 final class CodexServiceTests: XCTestCase {
+    func testCLIUpdateUsesResolvedPathAndReadsInstalledVersion() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let binary = directory.appendingPathComponent("codex")
+        let fixture = """
+        #!/bin/sh
+        case "$1" in
+          --version) echo warning >&2; echo "codex-cli $(cat "$0.version")" ;;
+          update) if [ -f "$0.fail" ]; then echo "update denied" >&2; exit 1; fi
+                  echo "2.0" > "$0.version" ;;
+          *) exit 2 ;;
+        esac
+        """
+        try fixture.write(to: binary, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        try "1.0".write(to: binary.appendingPathExtension("version"), atomically: true, encoding: .utf8)
+        let path = directory.path + ":/usr/bin:/bin"
+        let service = CodexService()
+        let before = try await service.installedVersion(path: path)
+        XCTAssertEqual(before, "1.0")
+        try await service.updateCLI(path: path)
+        let after = try await service.installedVersion(path: path)
+        XCTAssertEqual(after, "2.0")
+        try Data().write(to: binary.appendingPathExtension("fail"))
+        do {
+            try await service.updateCLI(path: path)
+            XCTFail("Expected update failure")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "update denied")
+        }
+    }
+
     func testThreadResumeApprovalAndTranscript() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

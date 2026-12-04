@@ -492,3 +492,9 @@
 "Bottom" = "Bottom";
 "Show memo and terminal together" = "Show memo and terminal together";
 "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left)." = "Splits the panel in two. On the right they stack (memo on top); at the bottom they sit side by side (memo on the left).";
+"Update Codex CLI" = "Update Codex CLI";
+"Update check complete." = "Update check complete.";
+"Could not read the Codex CLI version." = "Could not read the Codex CLI version.";
+"Codex CLI command failed." = "Codex CLI command failed.";
+"Update Claude Code" = "Update Claude Code";
+"Claude Code command failed." = "Claude Code command failed.";

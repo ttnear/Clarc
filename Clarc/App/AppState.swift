@@ -408,6 +408,28 @@ final class AppState {
     // MARK: - CLI Version
 
     var claudeVersion: String?
+    var codexVersion: String?
+    var busyCLIProviders: Set<ChatProvider> = []
+    var cliMaintenanceMessages: [ChatProvider: String] = [:]
+
+    func checkCLIVersion(for provider: ChatProvider, update: Bool = false) async {
+        guard busyCLIProviders.insert(provider).inserted else { return }
+        defer { busyCLIProviders.remove(provider) }
+        cliMaintenanceMessages[provider] = nil
+        do {
+            switch provider {
+            case .claude:
+                claudeVersion = try await claude.checkVersion(update: update)
+            case .openAI:
+                let path = await claude.resolvedShellPath()
+                if update { try await codex.updateCLI(path: path) }
+                codexVersion = try await codex.installedVersion(path: path)
+            }
+            if update { cliMaintenanceMessages[provider] = String(localized: "Update check complete.") }
+        } catch {
+            cliMaintenanceMessages[provider] = error.localizedDescription
+        }
+    }
 
     // MARK: - Onboarding
 
@@ -424,11 +446,11 @@ final class AppState {
     let persistence: PersistenceService
     let directoryWatcher = DirectoryWatcher()
 
-    init() {
+    init(cliDirectory: URL? = nil) {
         let metaStore = self.metaStore
         let cliStore = CLISessionStore(metaStore: metaStore)
         self.cliStore = cliStore
-        self.claude = ClaudeService(cliStore: cliStore)
+        self.claude = ClaudeService(cliStore: cliStore, cliDirectory: cliDirectory)
         self.persistence = PersistenceService(metaStore: metaStore, cliStore: cliStore)
 
         self.didBecomeActiveObserverToken = NotificationCenter.default.addObserver(

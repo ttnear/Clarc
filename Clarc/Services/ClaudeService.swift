@@ -30,7 +30,10 @@ actor ClaudeService {
         category: "ClaudeService"
     )
 
-    init(cliStore: CLISessionStore) {
+    private let cliDirectory: URL?
+
+    init(cliStore: CLISessionStore, cliDirectory: URL? = nil) {
+        self.cliDirectory = cliDirectory
         self.cliStore = cliStore
     }
 
@@ -78,6 +81,7 @@ actor ClaudeService {
     ///   2. Well-known tool directories (Homebrew, npm-global, nvm latest)
     ///   3. The GUI process's existing PATH as a final fallback
     func resolvedShellPath() async -> String {
+        if let cliDirectory { return cliDirectory.path + ":/usr/bin:/bin" }
         if let cached = cachedShellPath { return cached }
 
         var paths: [String] = []
@@ -169,6 +173,7 @@ actor ClaudeService {
 
     /// Locate the `claude` binary on this machine.
     func findClaudeBinary() async -> String? {
+        if let cliDirectory { return cliDirectory.appendingPathComponent("claude").path }
         let fm = FileManager.default
 
         for path in Self.candidatePaths {
@@ -234,12 +239,27 @@ actor ClaudeService {
     // MARK: - Version Check
 
     /// Run `claude --version` and return the version string.
-    func checkVersion() async throws -> String {
+    func checkVersion(update: Bool = false) async throws -> String {
         guard let binary = await findClaudeBinary() else {
             throw ClaudeError.binaryNotFound
         }
 
-        let output = try await runShellCommand(binary, arguments: ["--version"])
+        let path = await resolvedShellPath()
+        let failure = String(localized: "Claude Code command failed.")
+        if update {
+            let resolved = URL(fileURLWithPath: binary).resolvingSymlinksInPath().pathComponents
+            let arguments: [String]
+            if let index = resolved.lastIndex(of: "Caskroom"),
+               let cask = resolved.dropFirst(index + 1).first,
+               ["claude-code", "claude-code@latest"].contains(cask) {
+                let prefix = NSString.path(withComponents: Array(resolved.prefix(index)))
+                arguments = [prefix + "/bin/brew", "upgrade", "--cask", cask]
+            } else {
+                arguments = [binary, "update"]
+            }
+            _ = try await CLIMaintenance.run(arguments, path: path, failure: failure)
+        }
+        let output = try await CLIMaintenance.run([binary, "--version"], path: path, failure: failure)
         let version = output.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: #"\s*\(Claude Code\)"#, with: "", options: .regularExpression)
 
