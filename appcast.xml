@@ -618,5 +618,31 @@
         type="application/octet-stream"
         sparkle:edSignature="nk7zBo3U+j/W1fhaEzcjAa5WKkoTzAs/0M1rauBm/PUGB8MkJ/9njfpYBIPWLqY4PRpHp9gjxVtr1vhOhypNAA==" />
     </item>
+    <item>
+      <title>Clarc v2.0.0</title>
+      <sparkle:version>41</sparkle:version>
+      <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <pubDate>Fri, 04 Dec 2026 06:00:07 +0000</pubDate>
+      <description><![CDATA[
+<h3>Chat with Claude and Codex</h3>
+<ul>
+  <li>Switch between Claude and OpenAI Codex in the same conversation. Provider icons in history show which engines have replied.</li>
+  <li>Check installed CLI versions and update them from Settings.</li>
+</ul>
+<h3>Conversation history</h3>
+<ul>
+  <li>Open conversations whose messages survive only in a local backup.</li>
+  <li>Return to a conversation with its draft, attachments, and queued messages intact when switching projects.</li>
+  <li>Open long Claude conversations faster and keep replies visible when viewing the same chat in two windows.</li>
+</ul>
+<p>The in-app skill marketplace has been removed in this release.</p>
+      ]]></description>
+      <enclosure
+        url="https://github.com/ttnear/Clarc/releases/download/v2.0.0/Clarc-2.0.0.zip"
+        length="6977568"
+        type="application/octet-stream"
+        sparkle:edSignature="4D2X4dAGBMEFZViSb1u4/FDITDPZ7ErujL+t7LqfO+GbbrUSn9UhxuQ57Nw2X7Zy0+diO++T0gcjetmnMcbrAw==" />
+    </item>
   </channel>
 </rss>
