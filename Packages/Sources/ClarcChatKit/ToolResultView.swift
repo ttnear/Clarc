@@ -17,11 +17,12 @@ struct ToolResultView: View {
         self.isMessageStreaming = isMessageStreaming
         let lower = toolCall.name.lowercased()
         self.toolNameLower = lower
-        let isTransient = ToolCategory(toolName: lower).isTransient
-        // Edit tool is expanded by default; transient tools are expanded only while running (until result arrives)
+        let category = ToolCategory(toolName: lower)
+        // Transient tools collapse on completion. Command failures open only on request.
         self._isExpanded = State(initialValue:
-            toolCall.isError || lower == "imageview" || lower == "imagegeneration" || (!compactWorkDetail && (lower == "edit" || lower == "multiedit"))
-            || (isTransient && isMessageStreaming && toolCall.result == nil)
+            !toolCall.isCommandFailure && (toolCall.isError || lower == "imageview" || lower == "imagegeneration"
+                || (!compactWorkDetail && (lower == "edit" || lower == "multiedit"))
+                || (category.isTransient && isMessageStreaming && toolCall.result == nil))
         )
     }
 
@@ -106,7 +107,7 @@ struct ToolResultView: View {
                         }
                     }
 
-                    if !toolCall.isCodexJavaScriptCall {
+                    if !toolCall.isCodexJavaScriptCall && (!toolCall.isCommandFailure || isExpanded) {
                         inputSummaryView
                             .lineLimit(isExpanded ? nil : 1)
                     }
@@ -140,10 +141,10 @@ struct ToolResultView: View {
                 }
             }
         }
-        .bubbleStyle(toolCall.isError ? .toolError : .tool)
-        .onChange(of: toolCall.result) { _, newResult in
-            guard ToolCategory(toolName: toolNameLower).isTransient, newResult != nil else { return }
-            isExpanded = toolCall.isError
+        .bubbleStyle(toolCall.isError && (!toolCall.isCommandFailure || isExpanded) ? .toolError : .tool)
+        .onChange(of: toolCall.result != nil || toolCall.isCommandFailure) { _, didFinish in
+            guard ToolCategory(toolName: toolNameLower).isTransient, didFinish else { return }
+            isExpanded = toolCall.isError && !toolCall.isCommandFailure
         }
     }
 
@@ -164,7 +165,8 @@ struct ToolResultView: View {
     }
 
     private var hasExpandableContent: Bool {
-        isImageTool || isEditTool && toolCall.input["old_string"]?.stringValue != nil
+        (toolCall.isCommandFailure && toolCall.input["command"]?.stringValue != nil)
+            || isImageTool || isEditTool && toolCall.input["old_string"]?.stringValue != nil
             && toolCall.input["new_string"]?.stringValue != nil
     }
 

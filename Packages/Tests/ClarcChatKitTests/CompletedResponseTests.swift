@@ -29,10 +29,39 @@ struct CompletedResponseTests {
         #expect(rows.map(\.message) == [interrupted, question, simple])
     }
 
+    @Test func focusModeMovesCommandFailuresIntoWorkAlongsideOtherTools() throws {
+        let retry = MessageBlock.toolCall(ToolCall(id: "retry", name: "Bash", result: "success"))
+        let question = MessageBlock.toolCall(ToolCall(id: "question", name: "AskUserQuestion"))
+        let toolMessage = ChatMessage(role: .assistant, blocks: [read, failed, retry, question])
+        let answer = ChatMessage(role: .assistant, content: "Result", isResponseComplete: true, duration: 3)
+
+        let rows = responseRows([toolMessage, answer], focusMode: true)
+        #expect(rows.map(\.message.blocks) == [[question], answer.blocks])
+        let answerRow = try #require(rows.last)
+        #expect(answerRow.work == [read, failed, retry])
+        #expect(answerRow.duration == 3)
+    }
+
+    @Test func focusModeKeepsFailedCommandsFoldedWhenThereIsNoAnswer() throws {
+        let secondFailure = MessageBlock.toolCall(ToolCall(id: "retry", name: "Execute", result: "failed", isError: true))
+        let first = ChatMessage(role: .assistant, blocks: [.text("Working"), failed])
+        let interrupted = ChatMessage(role: .assistant, blocks: [secondFailure], duration: 2)
+        let providerError = ChatMessage(role: .assistant, content: "Connection lost", isError: true)
+
+        let rows = responseRows([first, interrupted, providerError], focusMode: true)
+        #expect(rows.count == 2)
+        let workRow = try #require(rows.first)
+        #expect(workRow.message.blocks.isEmpty)
+        #expect(workRow.work == [failed, secondFailure])
+        #expect(rows.last?.message == providerError)
+    }
+
     @Test func rendersFoldedAndExpandedAtNarrowWidth() throws {
+        let failedCommand = MessageBlock.toolCall(ToolCall(id: "browser", name: "Bash",
+            input: ["command": .string("ego-browser nodejs")], result: "TypeError: options go in the third argument", isError: true))
         let message = ChatMessage(role: .assistant, blocks: [.text("질문 카드의 표시 조건을 확인했습니다."), read,
-            .text("**질문 카드**를 집중 모드에서도 볼 수 있습니다.")], isResponseComplete: true, duration: 278)
-        let row = try #require(responseRows([message]).first)
+            failedCommand, .text("**질문 카드**를 집중 모드에서도 볼 수 있습니다.")], isResponseComplete: true, duration: 278)
+        let row = try #require(responseRows([message], focusMode: true).first)
         func render(expanded: Bool) throws -> CGImage {
             let content = CompletedResponseView(row: row, expanded: expanded)
                 .environment(ChatBridge()).environment(WindowState())

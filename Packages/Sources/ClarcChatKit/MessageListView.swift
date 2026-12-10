@@ -196,16 +196,12 @@ struct MessageListView: View {
         let messages = chatBridge.messages
         let end = messages.last?.isStreaming == true ? streamingBoundaryIndex(in: messages) : messages.endIndex
         let settled = messages[..<end].filter { !$0.isStreaming }
-        let rows = responseRows(groupingThoughtsByTurn(settled))
+        let rows = responseRows(groupingThoughtsByTurn(settled), focusMode: windowState.focusMode)
         var transaction = Transaction()
         transaction.animation = nil
         withTransaction(transaction) {
             settledItems = settled
-            settledRows = windowState.focusMode ? rows.filter {
-                let m = $0.message
-                return m.role == .user || m.isResponseComplete || m.isError || m.isCompactBoundary
-                    || m.blocks.contains { $0.toolCall?.isError == true }
-            } : rows
+            settledRows = rows
         }
     }
 

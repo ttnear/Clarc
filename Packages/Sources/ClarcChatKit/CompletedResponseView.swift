@@ -8,11 +8,24 @@ struct ResponseRow: Identifiable {
     var id: UUID { message.id }
 }
 
+extension ToolCall {
+    var isCommandFailure: Bool {
+        isError && ToolCategory(toolName: name) == .execution
+    }
+}
+
 /// Providers can emit several assistant messages per turn, or several text items
 /// inside one message. Preserve the trailing answer text together.
-func responseRows(_ messages: [ChatMessage]) -> [ResponseRow] {
+func responseRows(_ messages: [ChatMessage], focusMode: Bool = false) -> [ResponseRow] {
     var rows: [ResponseRow] = []
     var turn: [ChatMessage] = []
+
+    func isVisibleInFocus(_ message: ChatMessage) -> Bool {
+        message.isResponseComplete || message.blocks.contains {
+            guard let tool = $0.toolCall else { return false }
+            return tool.isError || tool.name == "AskUserQuestion"
+        }
+    }
 
     func finish() {
         defer { turn.removeAll(keepingCapacity: true) }
@@ -20,7 +33,30 @@ func responseRows(_ messages: [ChatMessage]) -> [ResponseRow] {
               let answerRow = turn.lastIndex(where: { !$0.content.allSatisfy(\.isWhitespace) }),
               let lastText = turn[answerRow].blocks.lastIndex(where: { $0.text?.allSatisfy(\.isWhitespace) == false })
         else {
-            rows += turn.map { ResponseRow(message: $0) }
+            guard focusMode else {
+                rows += turn.map { ResponseRow(message: $0) }
+                return
+            }
+            var work: [MessageBlock] = []
+            var visible = turn.compactMap { original -> ResponseRow? in
+                var message = original
+                message.blocks = original.blocks.filter { block in
+                    guard block.toolCall?.isCommandFailure == true else { return true }
+                    work.append(block)
+                    return false
+                }
+                return isVisibleInFocus(message) ? ResponseRow(message: message) : nil
+            }
+            if !work.isEmpty, var message = turn.last {
+                if visible.isEmpty {
+                    message.blocks = []
+                    message.attachmentPaths = []
+                    message.duration = nil
+                    visible.append(ResponseRow(message: message))
+                }
+                visible[visible.count - 1].work = work
+            }
+            rows += visible
             return
         }
 
@@ -33,7 +69,8 @@ func responseRows(_ messages: [ChatMessage]) -> [ResponseRow] {
             message.blocks = original.blocks.enumerated().compactMap { offset, block in
                 if index == answerRow && offset >= answerStart && block.isText { return block }
                 if let tool = block.toolCall,
-                   tool.isError || ["askuserquestion", "imagegeneration"].contains(tool.name.lowercased()) {
+                   (tool.isError && !(focusMode && tool.isCommandFailure))
+                    || ["askuserquestion", "imagegeneration"].contains(tool.name.lowercased()) {
                     return block
                 }
                 if block.isThinking || block.isToolCall || block.text?.allSatisfy(\.isWhitespace) == false {
@@ -45,12 +82,14 @@ func responseRows(_ messages: [ChatMessage]) -> [ResponseRow] {
         }
         guard !work.isEmpty else {
             rows += turn.filter { !$0.blocks.isEmpty || !$0.attachmentPaths.isEmpty || $0.duration != nil }
+                .filter { !focusMode || isVisibleInFocus($0) }
                 .map { ResponseRow(message: $0) }
             return
         }
         for var message in visible {
             message.duration = nil
             if message.id == turn[answerRow].id { message.isResponseComplete = true }
+            if focusMode && !isVisibleInFocus(message) { continue }
             rows.append(ResponseRow(message: message, work: message.id == turn[answerRow].id ? work : [], duration: last.duration))
         }
     }
