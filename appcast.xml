@@ -688,5 +688,25 @@
         type="application/octet-stream"
         sparkle:edSignature="8gz30THCh+NKwW5o4xN+J+d3Rar6ZVEBvoF2g+B1ApH72wnJbuciIppnb+iL1AaJYg1vJHqS517K1NFDTfSWDw==" />
     </item>
+    <item>
+      <title>Clarc v2.1.1</title>
+      <sparkle:version>44</sparkle:version>
+      <sparkle:shortVersionString>2.1.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <pubDate>Thu, 10 Dec 2026 23:54:02 +0000</pubDate>
+      <description><![CDATA[
+<h3>Quieter command failures</h3>
+<ul>
+  <li>Focus Mode keeps failed commands under the collapsed work details, so raw logs stay out of the conversation.</li>
+  <li>In the regular chat view, failed command output opens only when you expand the card.</li>
+  <li>Fixed Claude and OpenAI provider icons in the chat interface.</li>
+</ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/ttnear/Clarc/releases/download/v2.1.1/Clarc-2.1.1.zip"
+        length="7072996"
+        type="application/octet-stream"
+        sparkle:edSignature="KUg9Za9M2tRspwLoi47pBeuWgRfrA27iv6HfaCcn8qFntt9/05FupuVrDlPyNd3uJ4Qev+AWz1Mr+e2BO9CeCg==" />
+    </item>
   </channel>
 </rss>

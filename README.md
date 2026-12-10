@@ -2,7 +2,7 @@
 
 Clarc is a native macOS workspace for Claude Code and OpenAI Codex. Open a local repository, ask Claude to explore a change, then switch to Codex to implement it in the same conversation. Clarc keeps the transcript, project files, and tool approvals in one window.
 
-**[Download Clarc 2.0.0 for macOS](https://github.com/ttnear/Clarc/releases/download/v2.0.0/Clarc-2.0.0.zip)** · [Release notes](https://github.com/ttnear/Clarc/releases/tag/v2.0.0) · macOS 15 or later
+**[Download Clarc 2.1.1 for macOS](https://github.com/ttnear/Clarc/releases/download/v2.1.1/Clarc-2.1.1.zip)** · [Release notes](https://github.com/ttnear/Clarc/releases/tag/v2.1.1) · macOS 15 or later
 
 ![Clarc showing a conversation with Claude and Codex beside the project history](docs/screenshot.png)
 
